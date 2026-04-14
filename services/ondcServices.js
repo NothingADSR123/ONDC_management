@@ -1,0 +1,809 @@
+"use strict";
+
+const crypto = require("crypto");
+const TransactionRepository = require("../repository/TransactionRepository");
+const SubmissionRepository = require("../repository/SubmissionRepository");
+const ApplicationRepository = require("../repository/ApplicationRepository");
+const OfferRepository = require("../repository/OfferRepository");
+const BankDetailsRepository = require("../repository/BankDetailsRepository");
+const EmandateRepository = require("../repository/EmandateRepository");
+const { validateLeadForm, validateBankForm } = require("../middleware/validators");
+const centralLogger = require("../config/logs-config");
+
+const getFatakService = () => {
+  return require("./fatakpay_service");
+};
+
+/**
+ * ONDC Services Layer - Handles all business logic
+ * Routes delegate to this layer for processing
+ */
+
+class OndcServices {
+  /**
+   * Handle /search request
+   * Creates initial transaction and prepares catalog response
+   */
+  async handleSearchRequest(context) {
+    const { transaction_id, message_id, bap_id, bap_uri } = context;
+
+    try {
+      // Create transaction in database
+      const dbTransaction = await TransactionRepository.create(transaction_id, {
+        submission_id: null,
+        application_code: null,
+        current_stage: "INITIATED",
+        status: "PENDING"
+      });
+
+      centralLogger.info(`[ONDC Service] Transaction created: ${transaction_id}`);
+
+      // Return catalog payload for on_search callback
+      return {
+        success: true,
+        context: {
+          domain: "ONDC:FIS12",
+          action: "on_search",
+          version: "2.0.3",
+          transaction_id,
+          message_id,
+          bap_id,
+          bap_uri,
+          timestamp: new Date().toISOString(),
+          ttl: "PT15M"
+        },
+        message: {
+          catalog: {
+            descriptor: { name: "FatakPay Loan Catalog" },
+            providers: [
+              {
+                id: "FATAKPAY_PROV_1",
+                descriptor: { name: "FatakPay" },
+                items: [
+                  {
+                    id: "ITEM_PERSONAL_LOAN_001",
+                    descriptor: { code: "PERSONAL_LOAN", name: "Personal Loan" },
+                    xinput: {
+                      form: {
+                        id: "lead_form",
+                        mime_type: "text/html",
+                        url: `${process.env.BPP_URI}/forms/personal-loan?transaction_id=${transaction_id}`
+                      },
+                      required: true
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      };
+    } catch (err) {
+      centralLogger.error(`[ONDC Service /search] Error: ${err.message}`);
+      throw {
+        code: "SEARCH_ERROR",
+        message: err.message
+      };
+    }
+  }
+
+  /**
+   * Handle /forms/submit request
+   * Processes form submissions and creates necessary records
+   */
+  async handleFormSubmission(transactionId, formData) {
+    const { formId, context } = formData;
+    const submission_id = `SUB_${crypto.randomUUID()}`;
+    let appCode = null;
+
+    try {
+      centralLogger.info(
+        `[ONDC Service] Processing ${formId} for transaction: ${transactionId}`
+      );
+
+      // Generate token
+      await getFatakService().generateToken();
+      centralLogger.info("[ONDC Service] ✅ Token generated");
+
+      // Fetch transaction
+      const transaction = await TransactionRepository.findById(transactionId);
+      if (!transaction) {
+        throw {
+          code: "INVALID_TRANSACTION",
+          message: "Transaction not found"
+        };
+      }
+
+      // Process based on form type
+      if (formId === "lead_form") {
+        return await this._processLeadForm(
+          transactionId,
+          submission_id,
+          formData
+        );
+      } else if (formId === "kyc_form") {
+        return await this._processKycForm(transactionId, submission_id, transaction);
+      } else if (formId === "loan_customization") {
+        return await this._processLoanCustomization(
+          transactionId,
+          submission_id,
+          transaction
+        );
+      } else if (formId === "bank_details") {
+        return await this._processBankDetails(
+          transactionId,
+          submission_id,
+          formData,
+          transaction
+        );
+      } else {
+        throw {
+          code: "INVALID_FORM",
+          message: `Unknown form ID: ${formId}`
+        };
+      }
+    } catch (err) {
+      centralLogger.error(`[ONDC Service /forms/submit] Error: ${err.message}`);
+      throw err;
+    }
+  }
+
+  /**
+   * Process lead form submission
+   */
+  async _processLeadForm(transactionId, submissionId, formData) {
+    const { full_name, contactNumber, pan, personalemail, dob, income, employmentType, pincode, company_name } = formData;
+
+    try {
+      // Validate lead form
+      const validation = validateLeadForm(formData);
+      if (!validation.valid) {
+        throw {
+          code: "VALIDATION_ERROR",
+          message: validation.errors.join("; ")
+        };
+      }
+      centralLogger.info("[ONDC Service] ✅ Lead form validation passed");
+
+      // Call FatakPay service
+      const lead = await getFatakService().leadPunch({
+        mobile: contactNumber,
+        first_name: full_name.split(" ")[0],
+        last_name: full_name.split(" ")[1] || "User",
+        pan,
+        email: personalemail,
+        user_entered_pincode: pincode,
+        dob,
+        employment_type_id:
+          employmentType === "salaried" ? "Salaried" : "Self Employed",
+        monthly_income: income,
+        type_of_residence: 1,
+        preferred_loan_amount: 1,
+        loan_purpose: 5,
+        product_id: "285",
+        product_type: "EMI",
+        consent_for_cibil_and_ckyc: "True",
+        company_name: company_name || "N/A"
+      });
+
+      const appCode = lead.data.application_code;
+      centralLogger.info(
+        "[ONDC Service] ✅ Lead punch successful, creating database records..."
+      );
+
+      // Save to database
+      await SubmissionRepository.create(submissionId, {
+        transaction_id: transactionId,
+        form_type: "lead_form",
+        form_data: {
+          contactNumber,
+          full_name,
+          pan,
+          email: personalemail,
+          dob,
+          income,
+          employmentType,
+          pincode
+        }
+      });
+
+      await ApplicationRepository.create(appCode, {
+        transaction_id: transactionId,
+        mobile: contactNumber,
+        pan,
+        email: personalemail,
+        first_name: full_name.split(" ")[0],
+        last_name: full_name.split(" ")[1] || "User",
+        dob
+      });
+
+      await TransactionRepository.updateApplicationCode(transactionId, appCode);
+      centralLogger.info(
+        `[ONDC Service lead_form] Application created: ${appCode}`
+      );
+
+      return {
+        success: true,
+        submission_id: submissionId,
+        application_code: appCode
+      };
+    } catch (err) {
+      centralLogger.error(`[ONDC Service _processLeadForm] Error: ${err.message}`);
+      throw err;
+    }
+  }
+
+  /**
+   * Process KYC form
+   */
+  async _processKycForm(transactionId, submissionId, transaction) {
+    try {
+      const application = await ApplicationRepository.findByCode(
+        transaction.application_code
+      );
+      if (!application) {
+        throw {
+          code: "INVALID_APPLICATION",
+          message: "Application not found"
+        };
+      }
+
+      await SubmissionRepository.create(submissionId, {
+        transaction_id: transactionId,
+        form_type: "kyc_form",
+        form_data: {
+          kyc_status: "PENDING",
+          kyc_provider: "digilocker"
+        }
+      });
+
+      await TransactionRepository.updateStage(transactionId, "INIT");
+      centralLogger.info(
+        `[ONDC Service kyc_form] KYC initiated for: ${transaction.application_code}`
+      );
+
+      return {
+        success: true,
+        submission_id: submissionId
+      };
+    } catch (err) {
+      centralLogger.error(`[ONDC Service _processKycForm] Error: ${err.message}`);
+      throw err;
+    }
+  }
+
+  /**
+   * Process loan customization
+   */
+  async _processLoanCustomization(transactionId, submissionId, transaction) {
+    try {
+      const application = await ApplicationRepository.findByCode(
+        transaction.application_code
+      );
+      if (!application) {
+        throw {
+          code: "INVALID_APPLICATION",
+          message: "Application not found"
+        };
+      }
+
+      const terms = await getFatakService().getProposedLoan(
+        transaction.application_code
+      );
+
+      await SubmissionRepository.create(submissionId, {
+        transaction_id: transactionId,
+        form_type: "loan_customization",
+        form_data: {
+          offer_amount: terms.data.offer_amount,
+          interest_rate: terms.data.interest_rate,
+          tenure_months: terms.data.tenure_months
+        }
+      });
+
+      await OfferRepository.create(`OFFER_${crypto.randomUUID()}`, {
+        application_code: transaction.application_code,
+        ...terms.data
+      });
+
+      centralLogger.info(
+        `[ONDC Service loan_customization] Offer created for: ${transaction.application_code}`
+      );
+
+      return {
+        success: true,
+        submission_id: submissionId
+      };
+    } catch (err) {
+      centralLogger.error(
+        `[ONDC Service _processLoanCustomization] Error: ${err.message}`
+      );
+      throw err;
+    }
+  }
+
+  /**
+   * Process bank details
+   */
+  async _processBankDetails(transactionId, submissionId, formData, transaction) {
+    const { account_no, bank_name, ifsc } = formData;
+
+    try {
+      // Validate bank form
+      const validation = validateBankForm(formData);
+      if (!validation.valid) {
+        throw {
+          code: "VALIDATION_ERROR",
+          message: validation.errors.join("; ")
+        };
+      }
+
+      const application = await ApplicationRepository.findByCode(
+        transaction.application_code
+      );
+      if (!application) {
+        throw {
+          code: "INVALID_APPLICATION",
+          message: "Application not found"
+        };
+      }
+
+      // Verify IFSC
+      await getFatakService().verifyIFSC(ifsc);
+
+      // Save additional details
+      await getFatakService().saveAdditionalDetails({
+        application_code: transaction.application_code,
+        bank_details: {
+          account_no,
+          confirm_account_no: account_no,
+          bank_name,
+          account_type: "Savings",
+          ifsc_code: ifsc
+        },
+        nominee_details: {
+          name: "Family",
+          mobile: "9876543210",
+          relationship: "Father"
+        },
+        address_details: {
+          address_1: "Main St",
+          city: "City",
+          pincode: "400001",
+          state: "State",
+          confirm_address: true
+        }
+      });
+
+      // Save to database
+      await BankDetailsRepository.create(transaction.application_code, {
+        account_no,
+        ifsc_code: ifsc,
+        bank_name,
+        account_type: "Savings"
+      });
+
+      await TransactionRepository.updateStage(transactionId, "SELECT");
+      centralLogger.info(
+        `[ONDC Service bank_details] Bank verified for: ${transaction.application_code}`
+      );
+
+      return {
+        success: true,
+        submission_id: submissionId
+      };
+    } catch (err) {
+      centralLogger.error(
+        `[ONDC Service _processBankDetails] Error: ${err.message}`
+      );
+      throw err;
+    }
+  }
+
+  /**
+   * Handle /select request
+   * Processes loan selection and creates offer
+   */
+  async handleSelectRequest(context, formResponse) {
+    try {
+      const { transaction_id, bap_uri } = context;
+
+      // Get/create transaction
+      const transaction = await TransactionRepository.findById(transaction_id);
+      if (!transaction) {
+        throw {
+          code: "INVALID_TRANSACTION",
+          message: "Transaction not found"
+        };
+      }
+
+      centralLogger.info(
+        "[ONDC Service /select] Creating new submission from form data..."
+      );
+
+      // Generate token
+      await getFatakService().generateToken();
+      centralLogger.info(
+        "[ONDC Service /select] ✅ Token generated, proceeding with lead punch..."
+      );
+
+      // Call FatakPay API
+      const leadResult = await getFatakService().leadPunch({
+        mobile: formResponse.contact_number,
+        first_name: formResponse.full_name.split(" ")[0],
+        last_name: formResponse.full_name.split(" ").slice(1).join(" ") || "User",
+        pan: formResponse.pan,
+        email: formResponse.email,
+        user_entered_pincode: formResponse.pincode,
+        dob: formResponse.dob,
+        employment_type_id:
+          formResponse.employment_type === "salaried"
+            ? "Salaried"
+            : "Self Employed",
+        monthly_income: parseInt(formResponse.monthly_income) || 0,
+        type_of_residence: 1,
+        preferred_loan_amount: parseInt(formResponse.loan_amount) || 0,
+        loan_purpose: 5,
+        product_id: "285",
+        product_type: "EMI",
+        consent_for_cibil_and_ckyc: "True",
+        company_name: "N/A"
+      });
+
+      const applicationCode = leadResult.data.application_code;
+      centralLogger.info(
+        `[ONDC Service /select] ✅ Lead punch successful, application code: ${applicationCode}`
+      );
+
+      // Create submission record
+      const subId = `SUB_${crypto.randomUUID()}`;
+      await SubmissionRepository.create(subId, {
+        transaction_id,
+        form_type: "lead_form",
+        form_data: {
+          loan_amount: formResponse.loan_amount,
+          tenure_months: formResponse.tenure_months,
+          full_name: formResponse.full_name,
+          pan: formResponse.pan,
+          email: formResponse.email,
+          contact_number: formResponse.contact_number,
+          dob: formResponse.dob,
+          monthly_income: formResponse.monthly_income,
+          employment_type: formResponse.employment_type,
+          pincode: formResponse.pincode,
+          application_code: applicationCode
+        }
+      });
+
+      centralLogger.info(`[ONDC Service /select] ✅ Submission created: ${subId}`);
+
+      // Check eligibility and create offer
+      centralLogger.info(
+        `[ONDC Service /select] Checking eligibility for: ${applicationCode}`
+      );
+      const eligibility = await getFatakService().checkEligibility(
+        applicationCode
+      );
+      const offer = eligibility.data[0];
+
+      const offerId = `OFFER_${crypto.randomUUID()}`;
+      await OfferRepository.create(offerId, {
+        application_code: applicationCode,
+        offer_amount: offer.offer_amount,
+        interest_rate: offer.interest_rate,
+        tenure_months: offer.tenure_months,
+        processing_fee: offer.processing_fee || 0
+      });
+
+      centralLogger.info(`[ONDC Service /select] ✅ Offer created: ${offerId}`);
+
+      // Return on_select payload
+      return {
+        success: true,
+        submission_id: subId,
+        application_code: applicationCode,
+        offer: {
+          offer_amount: offer.offer_amount,
+          interest_rate: offer.interest_rate,
+          tenure_months: offer.tenure_months
+        }
+      };
+    } catch (err) {
+      centralLogger.error(`[ONDC Service /select] Error: ${err.message}`);
+      throw err;
+    }
+  }
+
+  /**
+   * Handle /init request
+   * Initializes KYC or E-Mandate flows
+   */
+  async handleInitRequest(context, submissionId) {
+    try {
+      const { transaction_id } = context;
+
+      // Get submission and transaction
+      const submission = await SubmissionRepository.findById(submissionId);
+      if (!submission) {
+        throw {
+          code: "INVALID_SUBMISSION",
+          message: "Submission not found"
+        };
+      }
+
+      const transaction = await TransactionRepository.findById(
+        submission.transaction_id
+      );
+      if (!transaction || !transaction.application_code) {
+        throw {
+          code: "INVALID_TRANSACTION",
+          message: "Application not found"
+        };
+      }
+
+      const currentStage = transaction.current_stage;
+      let formUrl;
+
+      if (currentStage === "INITIATED" || currentStage === "SEARCH") {
+        centralLogger.info(
+          `[ONDC Service /init] Getting DigiLocker URL for: ${transaction.application_code}`
+        );
+        const kyc = await getFatakService().getDigilockerUrl(
+          transaction.application_code
+        );
+        formUrl = kyc.data;
+        await TransactionRepository.updateStage(
+          transaction.transaction_id,
+          "INIT"
+        );
+      } else if (currentStage === "SELECT") {
+        centralLogger.info(
+          `[ONDC Service /init] Initializing E-Mandate for: ${transaction.application_code}`
+        );
+        const bankDetails = await BankDetailsRepository.findByCode(
+          transaction.application_code
+        );
+        const offer = await OfferRepository.findByCode(
+          transaction.application_code
+        );
+
+        if (!bankDetails || !offer) {
+          throw new Error("Bank details or offer not found");
+        }
+
+        const mandate = await getFatakService().initializeEMandate({
+          auth_type: "netbanking",
+          email: "user@example.com",
+          account_number: bankDetails.account_no,
+          ifsc_code: bankDetails.ifsc_code,
+          accepted_offer_id: offer.id
+        });
+
+        await EmandateRepository.create(
+          transaction.application_code,
+          offer.id,
+          {
+            mandate_type: "E_NACH",
+            razorpay_order_id: mandate.data.payload.token.id,
+            status: "INITIATED"
+          }
+        );
+
+        formUrl = mandate.data.payload.token.bank_account.url;
+        await TransactionRepository.updateStage(
+          transaction.transaction_id,
+          "INIT"
+        );
+      } else {
+        throw new Error("Invalid transaction stage for /init: " + currentStage);
+      }
+
+      return {
+        success: true,
+        form_url: formUrl
+      };
+    } catch (err) {
+      centralLogger.error(`[ONDC Service /init] Error: ${err.message}`);
+      throw err;
+    }
+  }
+
+  /**
+   * Handle /confirm request
+   * Sanctions the loan and triggers disbursement
+   */
+  async handleConfirmRequest(context, submissionId) {
+    try {
+      const { transaction_id } = context;
+
+      // Get submission and transaction
+      const submission = await SubmissionRepository.findById(submissionId);
+      if (!submission) {
+        throw {
+          code: "INVALID_SUBMISSION",
+          message: "Submission not found"
+        };
+      }
+
+      const transaction = await TransactionRepository.findById(
+        submission.transaction_id
+      );
+      if (!transaction || !transaction.application_code) {
+        throw {
+          code: "INVALID_TRANSACTION",
+          message: "Application not found"
+        };
+      }
+
+      centralLogger.info(
+        `[ONDC Service /confirm] Triggering disbursement for: ${transaction.application_code}`
+      );
+
+      // Call FatakPay service
+      await getFatakService().triggerDisbursement(
+        transaction.application_code
+      );
+
+      // Update database
+      await TransactionRepository.updateStage(
+        transaction.transaction_id,
+        "CONFIRM"
+      );
+      await TransactionRepository.updateStatus(
+        transaction.transaction_id,
+        "SANCTIONED"
+      );
+
+      centralLogger.info(
+        `[ONDC Service /confirm] Loan sanctioned: ${transaction.application_code}`
+      );
+
+      return {
+        success: true,
+        application_code: transaction.application_code,
+        status: "COMPLETED"
+      };
+    } catch (err) {
+      centralLogger.error(`[ONDC Service /confirm] Error: ${err.message}`);
+      throw err;
+    }
+  }
+
+  /**
+   * Handle /status request
+   * Returns current status of the application
+   */
+  async handleStatusRequest(context) {
+    try {
+      const { transaction_id } = context;
+
+      const transaction = await TransactionRepository.findById(transaction_id);
+      if (!transaction) {
+        throw {
+          code: "INVALID_TRANSACTION",
+          message: "Transaction not found"
+        };
+      }
+
+      centralLogger.info(
+        `[ONDC Service /status] Getting status for: ${transaction.application_code}`
+      );
+
+      const statusResponse = await getFatakService().getApplicationStatus(
+        transaction.application_code
+      );
+
+      if (!statusResponse || !statusResponse.data) {
+        throw new Error("No status data returned");
+      }
+
+      // Update database
+      await TransactionRepository.updateStatus(
+        transaction.transaction_id,
+        statusResponse.data.stage
+      );
+
+      centralLogger.info(
+        `[ONDC Service /status] Current stage: ${statusResponse.data.stage}`
+      );
+
+      return {
+        success: true,
+        application_code: transaction.application_code,
+        stage: statusResponse.data.stage,
+        status:
+          statusResponse.data.stage === "Disbursement"
+            ? "COMPLETED"
+            : "IN_PROGRESS"
+      };
+    } catch (err) {
+      centralLogger.error(`[ONDC Service /status] Error: ${err.message}`);
+      throw err;
+    }
+  }
+
+  /**
+   * Validate IFSC code
+   */
+  async validateIFSC(ifscCode) {
+    try {
+      if (!ifscCode) {
+        throw new Error("IFSC code is required");
+      }
+
+      const fatakService = getFatakService();
+      const result = await fatakService.verifyIFSC(ifscCode);
+
+      if (result?.data) {
+        return {
+          success: true,
+          data: result.data
+        };
+      } else {
+        throw new Error("Invalid IFSC code");
+      }
+    } catch (error) {
+      centralLogger.error(`[ONDC Service validateIFSC] Error: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Handle DigiLocker callback
+   */
+  async handleDigilockerCallback(callbackData) {
+    try {
+      centralLogger.info(
+        `[ONDC Service] Processing DigiLocker callback: ${JSON.stringify(callbackData)}`
+      );
+      // TODO: Implement callback processing logic
+      return {
+        success: true,
+        message: "Digilocker callback processed"
+      };
+    } catch (err) {
+      centralLogger.error(`[ONDC Service] DigiLocker callback error: ${err.message}`);
+      throw err;
+    }
+  }
+
+  /**
+   * Handle E-Mandate callback
+   */
+  async handleEmandateCallback(callbackData) {
+    try {
+      centralLogger.info(
+        `[ONDC Service] Processing E-Mandate callback: ${JSON.stringify(callbackData)}`
+      );
+      // TODO: Implement callback processing logic
+      return {
+        success: true,
+        message: "E-Mandate callback processed"
+      };
+    } catch (err) {
+      centralLogger.error(`[ONDC Service] E-Mandate callback error: ${err.message}`);
+      throw err;
+    }
+  }
+
+  /**
+   * Handle E-Sign callback
+   */
+  async handleEsignCallback(callbackData) {
+    try {
+      centralLogger.info(
+        `[ONDC Service] Processing E-Sign callback: ${JSON.stringify(callbackData)}`
+      );
+      // TODO: Implement callback processing logic
+      return {
+        success: true,
+        message: "E-Sign callback processed"
+      };
+    } catch (err) {
+      centralLogger.error(`[ONDC Service] E-Sign callback error: ${err.message}`);
+      throw err;
+    }
+  }
+}
+
+module.exports = new OndcServices();
