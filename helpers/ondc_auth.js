@@ -47,7 +47,7 @@ async function createAuthHeaders({ payload, subscriberId, uniqueKeyId, signingPr
     `algorithm="ed25519",created="${created}",expires="${expires}",` +
     `headers="(created) (expires) digest",signature="${signature}"`;
 
-  return { authorization, digest, created, expires, signingString };
+  return { authorization, digest };
 }
 
 module.exports = { createAuthHeaders };
