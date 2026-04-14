@@ -1,0 +1,185 @@
+# ============================================================================
+# NODE.JS & NPM
+# ============================================================================
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.npm
+package-lock.json
+yarn.lock
+
+# ============================================================================
+# ENVIRONMENT & SECRETS
+# ============================================================================
+.env
+.env.local
+.env.*.local
+.env.production.local
+.env.development.local
+
+# ============================================================================
+# DATABASE & SCHEMA
+# ============================================================================
+database/schema.sql
+*.sql
+*.sqlite
+*.db
+.db
+
+# ============================================================================
+# LOGS & TEMP FILES
+# ============================================================================
+logs/
+log/
+*.log
+tmp/
+temp/
+
+# ============================================================================
+# MOCK SERVICES & TEST FILES (Development Only - Not for Production)
+# ============================================================================
+services/fatakpay_service.mock.js
+routes/pramaan_bpp_test.js
+scripts/run-real-api-tests.js
+scripts/run-mock-api-tests.js
+scripts/server-keepalive-test.js
+
+# ============================================================================
+# DATABASE MIGRATION SCRIPTS (One-time Setup - Not for Production)
+# ============================================================================
+scripts/run-migrations.js
+scripts/migrate-to-sequelize.js
+
+# ============================================================================
+# GITIGNORE ITSELF (Don't commit .gitignore to history)
+# ============================================================================
+
+# ============================================================================
+# TEMPORARY DOCUMENTATION (Development Working Notes)
+# ============================================================================
+DEPLOYMENT_CHECKLIST.md
+TEST_RESULTS.md
+MILESTONE_APRIL_11.md
+PHASE_ASSESSMENT_APRIL_13.md
+PRODUCTION_CODE_READY.md
+PROJECT_STATUS.md
+QUICK_STATUS.md
+README_SETUP_COMPLETE.txt
+REAL_API_SETUP.md
+REAL_API_TEST_REPORT.md
+SEQUELIZE_INTEGRATION_GUIDE.md
+SEQUELIZE_MIGRATION_COMPLETE.md
+SESSION_COMPLETE.md
+SETUP_CHECKLIST.md
+SETUP_COMPLETE.md
+TEAM_UPDATE_APRIL_13.md
+TESTING_GUIDE.md
+WORKBENCH_TESTING_SESSION_LOG.md
+
+# ============================================================================
+# PRE-MERGE VALIDATION SCRIPTS (Development Only)
+# ============================================================================
+validate-pre-merge.js
+pre-merge-validation.ps1
+pre-merge-validation.sh
+
+# ============================================================================
+# TEST DATA FILES (Development/Testing Only)
+# ============================================================================
+test_fatakpay_api.js
+test_lead_punch.js
+test_unique_pan.js
+test_unique.js
+test-db-connection.js
+test-db-queries.js
+test-forms-routing.js
+mock_test_form.json
+test_token.json
+real_test_form.json
+real_test_form2.json
+real_test_search.json
+
+# ============================================================================
+# IDE & EDITOR FILES
+# ============================================================================
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+*.sublime-project
+*.sublime-workspace
+.project
+.classpath
+.c9/
+*.launch
+.settings/
+.env.js
+.env
+# ============================================================================
+# OS SPECIFIC
+# ============================================================================
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# ============================================================================
+# NGROK & LOCAL TUNNELING
+# ============================================================================
+.ngrok*
+ngrok
+
+# ============================================================================
+# BUILD & DIST
+# ============================================================================
+dist/
+build/
+out/
+
+# ============================================================================
+# TEST COVERAGE & REPORTS
+# ============================================================================
+coverage/
+.nyc_output/
+
+# ============================================================================
+# BACKUP & TEMPORARY FILES
+# ============================================================================
+*.bak
+*.backup
+*.tmp
+*.temp
+*~
+
+# ============================================================================
+# FIREBASE & GCP CREDENTIALS
+# ============================================================================
+serviceAccountKey.json
+firebase-key.json
+gcp-credentials.json
+
+# ============================================================================
+# CREDENTIALS & KEYS
+# ============================================================================
+*.pem
+*.key
+*.pub
+
+# ============================================================================
+# SYSTEM FILES
+# ============================================================================
+.cursor
+.vscode-settings.json
+
+# ============================================================================
+# CACHE
+# ============================================================================
+.cache/
+.browserify-cache
