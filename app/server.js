@@ -83,11 +83,11 @@ try {
     try {
       await sequelize.authenticate();
       centralLogger.info('✓ Sequelize database connection authenticated');
-      
+
       // Sync database schema without altering (migrations handle structure)
       await sequelize.sync({ alter: false, force: false });
       centralLogger.info('✓ Sequelize database synchronized');
-      
+
       // Verify data integrity
       const { Transaction } = sequelize.models;
       const txnCount = await Transaction.count().catch(() => 0);
@@ -98,7 +98,7 @@ try {
 
     // LEGACY DATABASE CONNECTION (KEPT FOR BACKWARD COMPATIBILITY)
     await connectDB();
-    
+
     // Initialize Firebase if credentials provided
     if (firebaseServiceAccount) {
       global.firebaseAdminApp = firebaseAdmin.initializeApp({
@@ -111,7 +111,7 @@ try {
     } else {
       centralLogger.warn('⚠ Firebase credentials not provided - skipping Firebase initialization');
     }
-    
+
     // Initialize Google Sheets if credentials provided
     if (gSheetAuth) {
       const gapiClient = await gSheetAuth.getClient();
@@ -120,7 +120,7 @@ try {
     } else {
       centralLogger.warn('⚠ GCP credentials not provided - skipping Google Sheets');
     }
-    
+
     centralLogger.info('✓ Database connection established');
 
   })();
@@ -148,10 +148,10 @@ const initializeServer = (port) => {
     server.use(hstsHeaderEnabler);
     server.use(express.json({ extended: false, limit: "20mb" }));
     server.use(express.text({ type: "*/xml" }));
-    
+
     // Serve static files (HTML forms, CSS, images)
     server.use(express.static(require('path').join(__dirname, '../public')));
-    
+
     // Form routes - serve HTML files
     server.get('/forms/:formName', (req, res) => {
       const formName = req.params.formName;
@@ -163,23 +163,24 @@ const initializeServer = (port) => {
         }
       });
     });
-    
+
     // Root redirect to index
     server.get('/', (req, res) => {
       res.redirect('/forms/index.html');
     });
-    
+
     // server.use("/ondc", ondcRoutes);
     server.use("/ondc", pramaanBppRoutes);
+    server.use("/ondc/ondc", pramaanBppRoutes);
     server.use("/ondc-test", pramaanBppTestRoutes);  // Test routes with mock Fatakpay
 
     // Error handling middleware (must be last)
     server.use(globalErrorHandler);
 
-    server.get('/_ah/health', (req, res) => {
+    server.get('/health', (req, res) => {
       res.status(200).send('OK');
     });
-    server.get('/_ah/ready', (req, res) => {
+    server.get('/ready', (req, res) => {
       res.status(200).send('OK');
     });
 
@@ -192,4 +193,4 @@ const initializeServer = (port) => {
   }
 };
 
-module.exports = initializeServer(generalConfigs.serverPort);   
+module.exports = initializeServer(generalConfigs.serverPort);
