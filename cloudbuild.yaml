@@ -1,0 +1,94 @@
+steps:
+  - name: 'node:20'
+    entrypoint: 'npm'
+    args: ['install']
+
+  - name: 'gcr.io/cloud-builders/docker'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        if [ "$BRANCH_NAME" = "staging" ]; then
+          IMAGE_PROJECT="${_STAGING_PROJECT_ID}"
+        elif [ "$BRANCH_NAME" = "main-new" ]; then
+          IMAGE_PROJECT="${_PROD_PROJECT_ID}"
+        else
+          echo "Error: Unsupported branch '$BRANCH_NAME'" >&2
+          exit 1
+        fi
+
+        echo "Using image project: $$IMAGE_PROJECT"
+        docker build -t gcr.io/$$IMAGE_PROJECT/ondc-management:$SHORT_SHA .
+
+  - name: 'gcr.io/cloud-builders/docker'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        if [ "$BRANCH_NAME" = "staging" ]; then
+          IMAGE_PROJECT="${_STAGING_PROJECT_ID}"
+        elif [ "$BRANCH_NAME" = "main-new" ]; then
+          IMAGE_PROJECT="${_PROD_PROJECT_ID}"
+        else
+          echo "Error: Unsupported branch '$BRANCH_NAME'" >&2
+          exit 1
+        fi
+
+        docker push gcr.io/$$IMAGE_PROJECT/ondc-management:$SHORT_SHA
+
+  - name: 'gcr.io/cloud-builders/gcloud'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        if [ "$BRANCH_NAME" = "staging" ]; then
+          IMAGE_PROJECT="${_STAGING_PROJECT_ID}"
+        elif [ "$BRANCH_NAME" = "main-new" ]; then
+          IMAGE_PROJECT="${_PROD_PROJECT_ID}"
+        else
+          echo "Error: Unsupported branch '$BRANCH_NAME'" >&2
+          exit 1
+        fi
+
+        echo "=== Container Registry Image Info ==="
+        gcloud container images describe gcr.io/$$IMAGE_PROJECT/ondc-management:$SHORT_SHA \
+          --format="table(digest,createTime,imageSize)"
+
+  - name: 'gcr.io/cloud-builders/gcloud'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        if [ "$BRANCH_NAME" = "main-new" ]; then
+          echo "Deploying to production..."
+          gcloud compute ssh ${_PROD_VM_NAME} \
+            --project=${_PROD_PROJECT_ID} \
+            --zone=${_PROD_ZONE} \
+            --quiet \
+            --command="sudo /opt/vitto-production/scripts/deploy.sh ondc-management $SHORT_SHA"
+
+        elif [ "$BRANCH_NAME" = "staging" ]; then
+          echo "Deploying to staging..."
+          gcloud compute ssh ${_STAGING_VM_NAME} \
+            --project=${_STAGING_PROJECT_ID} \
+            --zone=${_STAGING_ZONE} \
+            --quiet \
+            --command="sudo /opt/vitto-staging/scripts/deploy.sh ondc-management $SHORT_SHA"
+
+        else
+          echo "Error: Unsupported branch '$BRANCH_NAME'" >&2
+          exit 1
+        fi
+
+timeout: '1200s'
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+substitutions:
+  _STAGING_PROJECT_ID: 'vt-mn-2026'
+  _STAGING_VM_NAME: 'vitto-staging-backend'
+  _STAGING_ZONE: 'asia-south2-c'
+  _PROD_PROJECT_ID: 'vt-mn-prod'
+  _PROD_VM_NAME: 'vtm-prod-backend'
+  _PROD_ZONE: 'asia-south2-a'
