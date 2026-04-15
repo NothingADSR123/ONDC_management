@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Loan Agreement - FatakPay</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background: #f5f7fa; min-height: 100vh; padding: 20px 0; }
+        .container { max-width: 700px; margin-top: 30px; }
+        .card { border: 0; border-radius: 15px; box-shadow: 0 5px 20px rgba(0,0,0,0.1); }
+        .card-header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border-radius: 15px 15px 0 0; padding: 25px; }
+        h2 { font-size: 24px; font-weight: 700; margin: 0; }
+        .step-indicator { font-size: 12px; opacity: 0.9; margin-top: 5px; }
+        .card-body { padding: 30px; }
+        .summary-box { background: #f9f9f9; padding: 20px; border-radius: 8px; margin-bottom: 20px; border-left: 4px solid #667eea; }
+        .summary-row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #eee; }
+        .summary-row:last-child { border-bottom: none; }
+        .summary-label { font-weight: 600; color: #333; }
+        .summary-value { color: #667eea; font-weight: 700; font-size: 16px; }
+        .terms-box { background: #fff3cd; border-left: 4px solid #ffc107; padding: 15px; margin-bottom: 20px; border-radius: 4px; }
+        .terms-box strong { color: #d39e00; }
+        .agreement-text { background: #f5f5f5; padding: 20px; border-radius: 8px; max-height: 300px; overflow-y: auto; font-size: 12px; line-height: 1.8; margin: 20px 0; }
+        .agreement-text p { margin-bottom: 12px; }
+        .error-text { color: #dc3545; font-size: 12px; margin-top: 5px; }
+        .btn-submit { width: 100%; padding: 12px; font-weight: 600; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border: 0; margin-top: 25px; border-radius: 8px; color: white; }
+        .btn-submit:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(102, 126, 234, 0.3); color: white; }
+        .btn-submit:disabled { opacity: 0.6; cursor: not-allowed; }
+        .consent-section { margin-top: 20px; }
+        .checkbox-label { font-weight: 500; cursor: pointer; margin-left: 8px; }
+        .spinner-border { width: 18px; height: 18px; margin-right: 8px; }
+        .section-title { font-weight: 700; color: #333; margin: 20px 0 15px 0; font-size: 16px; border-bottom: 2px solid #667eea; padding-bottom: 10px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="card">
+            <div class="card-header">
+                <h2>📋 Loan Agreement</h2>
+                <div class="step-indicator">Review Your Loan Details</div>
+            </div>
+            <div class="card-body">
+                
+                <div class="section-title">Loan Summary</div>
+
+                <div class="summary-box" id="summaryBox">
+                    <div class="summary-row">
+                        <span class="summary-label">Loan Amount:</span>
+                        <span class="summary-value" id="loanAmountDisplay">₹1,00,000</span>
+                    </div>
+                    <div class="summary-row">
+                        <span class="summary-label">Tenure:</span>
+                        <span class="summary-value" id="tenureDisplay">12 months</span>
+                    </div>
+                    <div class="summary-row">
+                        <span class="summary-label">Interest Rate:</span>
+                        <span class="summary-value" id="interestDisplay">30% p.a.</span>
+                    </div>
+                    <div class="summary-row">
+                        <span class="summary-label">Processing Fee:</span>
+                        <span class="summary-value" id="processingFeeDisplay">₹3,500</span>
+                    </div>
+                    <div class="summary-row">
+                        <span class="summary-label">Monthly EMI:</span>
+                        <span class="summary-value" id="emiDisplay">₹8,965</span>
+                    </div>
+                    <div class="summary-row">
+                        <span class="summary-label">Disbursed Amount:</span>
+                        <span class="summary-value" id="disbursedDisplay">₹96,500</span>
+                    </div>
+                </div>
+
+                <div class="terms-box">
+                    <strong>⚠️ Important Notes:</strong><br>
+                    • EMI amount shown is indicative and will be confirmed in the loan agreement<br>
+                    • Late payment penalty: ₹500 per day after due date<br>
+                    • Processing fees and GST may apply<br>
+                    • You can prepay the loan anytime without penalty
+                </div>
+
+                <div class="section-title">Terms & Conditions</div>
+
+                <div class="agreement-text">
+                    <p><strong>LOAN AGREEMENT - LEGAL TERMS</strong></p>
+                    
+                    <p><strong>1. Loan Disbursement:</strong> The loan amount will be disbursed directly to your bank account within 2 working days of signing this agreement. Processing fees and other charges will be deducted from the loan amount.</p>
+                    
+                    <p><strong>2. Repayment Schedule:</strong> You must repay the loan in equal monthly installments (EMI) as per the schedule provided. The EMI is due on the date specified in this agreement.</p>
+                    
+                    <p><strong>3. Rate of Interest:</strong> The loan is provided at a fixed interest rate of 30% per annum. This rate is fixed for the entire tenure of the loan.</p>
+                    
+                    <p><strong>4. Late Payment Penalties:</strong> If any EMI is not paid by the due date, a penalty of ₹500 per day will be charged. This penalty will accrue until the payment is made.</p>
+                    
+                    <p><strong>5. Default and Recovery:</strong> In case of default, we may take legal action including but not limited to: (a) Legal proceedings for recovery, (b) Credit bureau reporting, (c) Attachment of salary/assets as per law.</p>
+                    
+                    <p><strong>6. Prepayment:</strong> You can prepay the entire loan or make partial prepayments anytime without any penalty. However, interest will be calculated till the date of repayment.</p>
+                    
+                    <p><strong>7. E-Mandate:</strong> By authorizing E-Mandate, you permit us to automatically deduct the EMI from your bank account/card on the due date. You can revoke this mandate with 30 days notice.</p>
+                    
+                    <p><strong>8. Confidentiality:</strong> Both parties agree to keep the terms of this agreement confidential.</p>
+                    
+                    <p><strong>9. Governing Law:</strong> This agreement is governed by the laws of India. Both parties submit to the jurisdiction of courts in India.</p>
+                </div>
+
+                <form id="agreementForm" onsubmit="submitAgreement(event)">
+                    
+                    <div class="consent-section">
+                        <div class="form-check">
+                            <input type="checkbox" class="form-check-input" id="agreeTerms" required>
+                            <label class="form-check-label" for="agreeTerms">
+                                I have read and agree to the loan agreement and terms & conditions
+                            </label>
+                            <div class="error-text" id="agreeError"></div>
+                        </div>
+
+                        <div class="form-check mt-3">
+                            <input type="checkbox" class="form-check-input" id="consentKFS" required>
+                            <label class="form-check-label" for="consentKFS">
+                                I consent to receive the Key Fact Statement (KFS) document
+                            </label>
+                        </div>
+
+                        <div class="form-check mt-3">
+                            <input type="checkbox" class="form-check-input" id="consentDisbursement" required>
+                            <label class="form-check-label" for="consentDisbursement">
+                                I consent to direct disbursement of loan amount to my bank account
+                            </label>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-submit" id="submitBtn">
+                        <span id="btnText">✓ Accept & Apply for Loan</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Load loan details from sessionStorage
+        function loadLoanDetails() {
+            const loanAmount = parseInt(sessionStorage.getItem('loanAmount') || 100000);
+            const tenure = parseInt(sessionStorage.getItem('tenure') || 12);
+
+            // Calculate EMI (Simplified formula: Simple Interest)
+            const monthlyRate = (30 / 100) / 12;
+            const emi = Math.round((loanAmount * monthlyRate) / (1 - Math.pow(1 + monthlyRate, -tenure)));
+            const processingFee = 3500;
+            const disbursed = loanAmount - processingFee;
+
+            document.getElementById('loanAmountDisplay').textContent = `₹${loanAmount.toLocaleString('en-IN')}`;
+            document.getElementById('tenureDisplay').textContent = `${tenure} months`;
+            document.getElementById('interestDisplay').textContent = '30% p.a.';
+            document.getElementById('processingFeeDisplay').textContent = `₹${processingFee.toLocaleString('en-IN')}`;
+            document.getElementById('emiDisplay').textContent = `₹${emi.toLocaleString('en-IN')}`;
+            document.getElementById('disbursedDisplay').textContent = `₹${disbursed.toLocaleString('en-IN')}`;
+        }
+
+        async function submitAgreement(event) {
+            event.preventDefault();
+
+            const agreeTerms = document.getElementById('agreeTerms').checked;
+            const consentKFS = document.getElementById('consentKFS').checked;
+            const consentDisbursement = document.getElementById('consentDisbursement').checked;
+
+            if (!agreeTerms || !consentKFS || !consentDisbursement) {
+                document.getElementById('agreeError').textContent = 'You must accept all terms to proceed';
+                return;
+            }
+
+            document.getElementById('agreeError').textContent = '';
+
+            // Store consent
+            sessionStorage.setItem('consent_for_loan_agreement', 'True');
+            sessionStorage.setItem('consent_for_kfs', 'True');
+            sessionStorage.setItem('consent_for_direct_disbursement', 'True');
+
+            const submitBtn = document.getElementById('submitBtn');
+            submitBtn.disabled = true;
+            document.getElementById('btnText').innerHTML = '<div class="spinner-border"></div>Processing Application...';
+
+            try {
+                // Call /confirm endpoint to trigger disbursement
+                const submissionId = sessionStorage.getItem('submissionId');
+                const transactionId = sessionStorage.getItem('transactionId');
+                const messageId = sessionStorage.getItem('messageId');
+
+                if (!submissionId || !transactionId) {
+                    throw new Error('Missing application data');
+                }
+
+                const confirmResponse = await fetch('/ondc/confirm', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        context: {
+                            transaction_id: transactionId,
+                            message_id: messageId,
+                            bpp_id: 'bpp.fatakpay.com',
+                            bpp_uri: 'http://localhost:3000/ondc'
+                        },
+                        message: {
+                            order: {
+                                items: [{
+                                    id: 'ITEM_PERSONAL_LOAN_001',
+                                    xinput: { form_response: { submission_id: submissionId } }
+                                }]
+                            }
+                        }
+                    })
+                });
+
+                const confirmData = await confirmResponse.json();
+
+                if (confirmData.message?.ack?.status === 'ACK') {
+                    // Success - redirect to success page
+                    sessionStorage.setItem('disbursementStatus', 'SUCCESS');
+                    setTimeout(() => {
+                        window.location.href = '/forms/success.html';
+                    }, 2000);
+                } else {
+                    throw new Error(confirmData.message?.error?.message || 'Confirmation failed');
+                }
+            } catch (error) {
+                alert(`Error: ${error.message}`);
+                submitBtn.disabled = false;
+                document.getElementById('btnText').innerHTML = '✓ Accept & Apply for Loan';
+            }
+        }
+
+        // Initialize on page load
+        window.addEventListener('load', () => {
+            loadLoanDetails();
+        });
+    </script>
+</body>
+</html>

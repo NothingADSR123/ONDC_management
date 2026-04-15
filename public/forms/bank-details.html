@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bank Details - FatakPay</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background: #f5f7fa; min-height: 100vh; padding: 20px 0; }
+        .container { max-width: 600px; margin-top: 30px; }
+        .card { border: 0; border-radius: 15px; box-shadow: 0 5px 20px rgba(0,0,0,0.1); }
+        .card-header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border-radius: 15px 15px 0 0; padding: 25px; }
+        h2 { font-size: 24px; font-weight: 700; margin: 0; }
+        .step-indicator { font-size: 12px; opacity: 0.9; margin-top: 5px; }
+        .card-body { padding: 30px; }
+        .form-group label { font-weight: 600; color: #333; margin-bottom: 8px; font-size: 14px; }
+        input, select { border-radius: 8px; border: 1px solid #ddd; padding: 10px 12px; }
+        input:focus, select:focus { border-color: #667eea; box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1); outline: 0; }
+        .error-text { color: #dc3545; font-size: 12px; margin-top: 3px; }
+        .success-text { color: #28a745; font-size: 12px; margin-top: 3px; }
+        .btn-submit { width: 100%; padding: 12px; font-weight: 600; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border: 0; margin-top: 25px; border-radius: 8px; color: white; }
+        .btn-submit:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(102, 126, 234, 0.3); color: white; }
+        .btn-submit:disabled { opacity: 0.6; cursor: not-allowed; }
+        .row { margin-bottom: 15px; }
+        .section-title { font-weight: 700; color: #333; margin-top: 20px; margin-bottom: 15px; font-size: 16px; border-bottom: 2px solid #667eea; padding-bottom: 10px; }
+        .spinner-border { width: 18px; height: 18px; margin-right: 8px; }
+        .info-box { background: #e7f3ff; border-left: 4px solid #667eea; padding: 12px 15px; margin-bottom: 20px; border-radius: 4px; font-size: 13px; color: #333; }
+        .ifsc-status { font-size: 12px; margin-top: 5px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="card">
+            <div class="card-header">
+                <h2>🏦 Bank Account Details</h2>
+                <div class="step-indicator">Step 3 of 4 - Verification</div>
+            </div>
+            <div class="card-body">
+                
+                <div class="info-box">
+                    ℹ️ We need your bank account details for loan disbursement and EMI collection
+                </div>
+
+                <form id="bankForm" onsubmit="submitBankDetails(event)">
+                    
+                    <div class="form-group">
+                        <label for="bankName">Bank Name *</label>
+                        <input type="text" class="form-control" id="bankName" name="bankName" placeholder="e.g., HDFC Bank" required>
+                        <div class="error-text" id="bankNameError"></div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="accountType">Account Type *</label>
+                                <select class="form-control" id="accountType" name="accountType" required>
+                                    <option value="">Select account type</option>
+                                    <option value="Savings">Savings Account</option>
+                                    <option value="Current">Current Account</option>
+                                </select>
+                                <div class="error-text" id="accountTypeError"></div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="ifscCode">IFSC Code *</label>
+                                <input type="text" class="form-control" id="ifscCode" name="ifscCode" placeholder="e.g., HDFC0000001" maxlength="11" style="text-transform: uppercase;" required onchange="validateIFSC()">
+                                <div class="ifsc-status" id="ifscStatus"></div>
+                                <div class="error-text" id="ifscError"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="accountNo">Account Number *</label>
+                        <input type="text" class="form-control" id="accountNo" name="accountNo" placeholder="Your account number" required>
+                        <small class="form-text text-muted">Without spaces or dashes</small>
+                        <div class="error-text" id="accountNoError"></div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="confirmAccountNo">Confirm Account Number *</label>
+                        <input type="text" class="form-control" id="confirmAccountNo" name="confirmAccountNo" placeholder="Re-enter account number" required>
+                        <div class="error-text" id="confirmAccountError"></div>
+                    </div>
+
+                    <button type="submit" class="btn btn-submit" id="submitBtn">
+                        <span id="btnText">Continue → E-Mandate Authorization</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        async function validateIFSC() {
+            const ifscCode = document.getElementById('ifscCode').value.trim().toUpperCase();
+            const ifscStatus = document.getElementById('ifscStatus');
+            const ifscError = document.getElementById('ifscError');
+
+            if (!ifscCode) return;
+
+            // Validate format (11 characters)
+            if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifscCode)) {
+                ifscError.textContent = 'Invalid IFSC format (11 characters)';
+                ifscStatus.textContent = '';
+                return;
+            }
+
+            ifscStatus.textContent = 'Validating IFSC...';
+            ifscError.textContent = '';
+
+            try {
+                const response = await fetch(`/ondc/validate-ifsc?ifsc_code=${ifscCode}`, {
+                    method: 'GET',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+
+                const data = await response.json();
+
+                if (data.success && data.data) {
+                    ifscStatus.innerHTML = `✓ <span style="color: #28a745;">${data.data.BANK} (${data.data.CITY})</span>`;
+                    ifscError.textContent = '';
+                } else {
+                    ifscError.textContent = 'IFSC code not found';
+                    ifscStatus.textContent = '';
+                }
+            } catch (error) {
+                ifscStatus.textContent = '';
+                ifscError.textContent = 'Could not validate IFSC (will verify later)';
+            }
+        }
+
+        async function submitBankDetails(event) {
+            event.preventDefault();
+
+            const bankName = document.getElementById('bankName').value.trim();
+            const accountType = document.getElementById('accountType').value;
+            const ifscCode = document.getElementById('ifscCode').value.trim().toUpperCase();
+            const accountNo = document.getElementById('accountNo').value.trim();
+            const confirmAccountNo = document.getElementById('confirmAccountNo').value.trim();
+
+            // Validate
+            let hasError = false;
+
+            if (!bankName) {
+                document.getElementById('bankNameError').textContent = 'Bank name is required';
+                hasError = true;
+            } else {
+                document.getElementById('bankNameError').textContent = '';
+            }
+
+            if (!accountType) {
+                document.getElementById('accountTypeError').textContent = 'Account type is required';
+                hasError = true;
+            } else {
+                document.getElementById('accountTypeError').textContent = '';
+            }
+
+            if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifscCode)) {
+                document.getElementById('ifscError').textContent = 'Invalid IFSC format';
+                hasError = true;
+            } else {
+                document.getElementById('ifscError').textContent = '';
+            }
+
+            if (!accountNo || accountNo.length < 9) {
+                document.getElementById('accountNoError').textContent = 'Invalid account number';
+                hasError = true;
+            } else {
+                document.getElementById('accountNoError').textContent = '';
+            }
+
+            if (accountNo !== confirmAccountNo) {
+                document.getElementById('confirmAccountError').textContent = 'Account numbers do not match';
+                hasError = true;
+            } else {
+                document.getElementById('confirmAccountError').textContent = '';
+            }
+
+            if (hasError) return;
+
+            // Store data
+            sessionStorage.setItem('bankName', bankName);
+            sessionStorage.setItem('accountType', accountType);
+            sessionStorage.setItem('ifscCode', ifscCode);
+            sessionStorage.setItem('accountNo', accountNo);
+
+            const submitBtn = document.getElementById('submitBtn');
+            submitBtn.disabled = true;
+            document.getElementById('btnText').innerHTML = '<div class="spinner-border"></div>Processing...';
+
+            try {
+                // TODO: Call API to save bank details (if needed)
+                // For now, just proceed to next form
+                setTimeout(() => {
+                    window.location.href = '/forms/emandate.html';
+                }, 1000);
+            } catch (error) {
+                alert(`Error: ${error.message}`);
+                submitBtn.disabled = false;
+                document.getElementById('btnText').textContent = 'Continue → E-Mandate Authorization';
+            }
+        }
+
+        // Load saved values
+        window.addEventListener('load', () => {
+            const saved = {
+                bankName: sessionStorage.getItem('bankName'),
+                accountType: sessionStorage.getItem('accountType'),
+                ifscCode: sessionStorage.getItem('ifscCode'),
+                accountNo: sessionStorage.getItem('accountNo')
+            };
+
+            Object.keys(saved).forEach(key => {
+                if (saved[key]) {
+                    const field = document.getElementById(key);
+                    if (field) field.value = saved[key];
+                }
+            });
+
+            if (saved.ifscCode) validateIFSC();
+        });
+
+        document.getElementById('bankForm').addEventListener('input', (e) => {
+            sessionStorage.setItem(e.target.id, e.target.value);
+        });
+    </script>
+</body>
+</html>

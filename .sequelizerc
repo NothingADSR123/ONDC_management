@@ -1,0 +1,6 @@
+module.exports = {
+  config: 'config/sequelize/config.js',
+  'models-path': 'models',
+  'migrations-path': 'database/migrations',
+  'seeders-path': 'database/seeders'
+};
