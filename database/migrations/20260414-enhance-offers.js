@@ -61,6 +61,17 @@ module.exports = {
         });
         console.log('✓ Added offer_data column');
       }
+
+      // Add processing_fee column
+      const processingFee = await queryInterface.describeTable('offers').then(attrs => attrs.processing_fee).catch(() => null);
+      if (!processingFee) {
+        await queryInterface.addColumn('offers', 'processing_fee', {
+          type: Sequelize.DECIMAL(12, 2),
+          allowNull: true,
+          defaultValue: 0
+        });
+        console.log('✓ Added processing_fee column');
+      }
     } catch (err) {
       console.log('Note: Offers table columns may vary', err.message);
     }

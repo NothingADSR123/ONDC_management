@@ -29,10 +29,10 @@ async function migrate() {
     // Run migrations
     console.log('📦 Executing pending migrations...');
     
-    // Sync without altering (migrations handle changes)
-    console.log('🔄 Synchronizing models (non-destructive)...');
-    await sequelize.sync({ alter: false, force: false });
-    console.log('✅ Models synchronized');
+    // Sync with alter: true to modify existing tables to match models
+    console.log('🔄 Synchronizing models (altering tables as needed)...');
+    await sequelize.sync({ alter: true, force: false });
+    console.log('✅ Models synchronized and tables altered');
 
     // Verify core tables exist
     const tables = [

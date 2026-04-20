@@ -131,6 +131,30 @@ try {
 const initializeServer = (port) => {
   try {
     const server = express();
+    
+    /**
+     * CRITICAL: Form CORS Middleware - MUST RUN FIRST
+     * Ensures CORS headers survive the entire response pipeline and ngrok stripping
+     * Re-applies headers right before response is sent
+     */
+    server.use((req, res, next) => {
+      if (req.path.includes('/forms/')) {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, DELETE');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+        res.setHeader('X-Frame-Options', 'ALLOWALL');
+        
+        // Re-apply headers just before sending to survive ngrok stripping
+        const originalEnd = res.end;
+        res.end = function(...args) {
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('X-Frame-Options', 'ALLOWALL');
+          return originalEnd.apply(res, args);
+        };
+      }
+      next();
+    });
+    
     server.use(
       rTracer.expressMiddleware({
         useHeader: true,
@@ -139,7 +163,9 @@ const initializeServer = (port) => {
     );
 
     server.use(responseInterceptor);
-    server.use(cors());
+    // ⚠️ DISABLED: Global CORS middleware breaks signature verification on ONDC callbacks
+    // CORS is now handled selectively on form endpoints only (GET/POST /forms/*)
+    // server.use(cors());
     morgan.token('debugrefid', function (req, res) {
       return res.debugRefId || '-';
     });
@@ -152,8 +178,23 @@ const initializeServer = (port) => {
     // Serve static files (HTML forms, CSS, images)
     server.use(express.static(require('path').join(__dirname, '../public')));
 
-    // Form routes - serve HTML files
+    // OPTIONS handler for form routes (CORS preflight)
+    server.options('/forms/:formName', (req, res) => {
+      res.header("Access-Control-Allow-Origin", "*");
+      res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
+      res.header("X-Frame-Options", "ALLOWALL");
+      res.status(200).end();
+    });
+
+    // Form routes - serve HTML files (with CORS support for workbench)
     server.get('/forms/:formName', (req, res) => {
+      // Add CORS headers for workbench iframe access
+      res.header("Access-Control-Allow-Origin", "*");
+      res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
+      res.header("X-Frame-Options", "ALLOWALL");
+      
       const formName = req.params.formName;
       const formPath = require('path').join(__dirname, '../public/forms', formName);
       res.sendFile(formPath, (err) => {

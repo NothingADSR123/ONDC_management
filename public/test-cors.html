@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>CORS & Form Load Test</title>
+    <style>
+        body { font-family: Arial; margin: 20px; background: #f5f5f5; }
+        .container { max-width: 800px; margin: 0 auto; background: white; padding: 30px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .test-section { margin: 20px 0; padding: 15px; border: 1px solid #ddd; border-radius: 5px; }
+        .test-result { padding: 10px; margin: 10px 0; border-radius: 4px; }
+        .success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .pending { background: #fff3cd; color: #856404; border: 1px solid #ffeaa7; }
+        button { padding: 10px 20px; margin: 10px 0; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        button:hover { background: #0056b3; }
+        .output { background: #f8f9fa; padding: 15px; border-radius: 4px; font-family: monospace; font-size: 12px; max-height: 300px; overflow-y: auto; }
+        h2 { color: #333; border-bottom: 2px solid #007bff; padding-bottom: 10px; }
+        code { background: #f1f1f1; padding: 2px 6px; border-radius: 3px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 CORS & Form Loading Diagnostic</h1>
+        
+        <div class="test-section">
+            <h2>Test 1: OPTIONS Preflight Request</h2>
+            <button onclick="testOptions()">Test OPTIONS /ondc/forms/loan-adjustment</button>
+            <div id="optionsResult"></div>
+        </div>
+
+        <div class="test-section">
+            <h2>Test 2: GET Form from ngrok (Workbench simulation)</h2>
+            <button onclick="testFormLoad()">Fetch Form from ngrok</button>
+            <div id="formLoadResult"></div>
+        </div>
+
+        <div class="test-section">
+            <h2>Test 3: Load Form in Hidden Iframe</h2>
+            <button onclick="testIframeLoad()">Load Form in Iframe</button>
+            <div id="iframeResult"></div>
+        </div>
+
+        <div class="test-section">
+            <h2>Test 4: POST Form Data</h2>
+            <button onclick="testFormSubmit()">Test Form Submission (Loan Adjustment)</button>
+            <div id="submitResult"></div>
+        </div>
+
+        <div class="test-section">
+            <h2>Results Log</h2>
+            <div class="output" id="log"></div>
+        </div>
+    </div>
+
+    <script>
+        const BPP_URI = 'https://coagulant-knapsack-lagoon.ngrok-free.dev/ondc';
+        
+        function log(message) {
+            const logDiv = document.getElementById('log');
+            const timestamp = new Date().toLocaleTimeString();
+            logDiv.innerHTML += `<div>[${timestamp}] ${message}</div>`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        function showResult(elementId, success, title, details) {
+            const result = document.getElementById(elementId);
+            const className = success ? 'success' : 'error';
+            result.innerHTML = `
+                <div class="test-result ${className}">
+                    <strong>${title}</strong>
+                    <pre style="margin: 10px 0; overflow-x: auto;">${JSON.stringify(details, null, 2)}</pre>
+                </div>
+            `;
+            log(success ? `✅ ${title}` : `❌ ${title}`);
+        }
+
+        function testOptions() {
+            log('Testing OPTIONS request...');
+            document.getElementById('optionsResult').innerHTML = '<div class="test-result pending">⏳ Testing...</div>';
+            
+            fetch(`${BPP_URI}/forms/loan-adjustment`, {
+                method: 'OPTIONS',
+                headers: {
+                    'Origin': window.location.origin
+                }
+            })
+            .then(response => {
+                const headers = {};
+                response.headers.forEach((value, key) => {
+                    headers[key] = value;
+                });
+                const corsHeaders = {
+                    'access-control-allow-origin': headers['access-control-allow-origin'],
+                    'access-control-allow-methods': headers['access-control-allow-methods'],
+                    'access-control-allow-headers': headers['access-control-allow-headers'],
+                    'x-frame-options': headers['x-frame-options']
+                };
+                const success = headers['access-control-allow-origin'] === '*';
+                showResult('optionsResult', success, 'OPTIONS Preflight Response', {
+                    status: response.status,
+                    corsHeaders: corsHeaders
+                });
+            })
+            .catch(err => {
+                showResult('optionsResult', false, 'OPTIONS Request Failed', { error: err.message });
+            });
+        }
+
+        function testFormLoad() {
+            log('Testing form load with XMLHttpRequest (workbench simulation)...');
+            document.getElementById('formLoadResult').innerHTML = '<div class="test-result pending">⏳ Fetching form...</div>';
+            
+            const transactionId = 'test-' + Date.now();
+            const submissionId = 'SUB_test_' + Date.now();
+            
+            fetch(`${BPP_URI}/forms/loan-adjustment?transaction_id=${transactionId}&submission_id=${submissionId}`)
+                .then(response => {
+                    const success = response.ok;
+                    return response.text().then(text => {
+                        showResult('formLoadResult', success, 'Form Fetch Result', {
+                            status: response.status,
+                            contentLength: text.length,
+                            hasHtml: text.includes('<form'),
+                            firstChars: text.substring(0, 100)
+                        });
+                    });
+                })
+                .catch(err => {
+                    showResult('formLoadResult', false, 'Form Fetch Failed', { error: err.message });
+                });
+        }
+
+        function testIframeLoad() {
+            log('Testing form load in iframe (alternate method)...');
+            document.getElementById('iframeResult').innerHTML = '<div class="test-result pending">⏳ Loading iframe...</div>';
+            
+            const transactionId = 'iframe-' + Date.now();
+            const submissionId = 'SUB_iframe_' + Date.now();
+            const formUrl = `${BPP_URI}/forms/loan-adjustment?transaction_id=${transactionId}&submission_id=${submissionId}`;
+            
+            // Create test iframe
+            const testIframe = document.createElement('iframe');
+            testIframe.style.display = 'none';
+            testIframe.onload = function() {
+                showResult('iframeResult', true, 'Iframe Load Success', {
+                    url: formUrl,
+                    loaded: true
+                });
+                document.body.removeChild(testIframe);
+            };
+            testIframe.onerror = function() {
+                showResult('iframeResult', false, 'Iframe Load Failed', {
+                    url: formUrl,
+                    error: 'Iframe failed to load'
+                });
+                document.body.removeChild(testIframe);
+            };
+            testIframe.src = formUrl;
+            document.body.appendChild(testIframe);
+            
+            // Timeout if iframe takes too long
+            setTimeout(() => {
+                if (document.body.contains(testIframe)) {
+                    document.body.removeChild(testIframe);
+                }
+            }, 10000);
+        }
+
+        function testFormSubmit() {
+            log('Testing form submission...');
+            document.getElementById('submitResult').innerHTML = '<div class="test-result pending">⏳ Submitting...</div>';
+            
+            const formData = {
+                transaction_id: 'test-submit-' + Date.now(),
+                submission_id: 'SUB_submit_' + Date.now(),
+                adjusted_amount: '75000',
+                tenure_months: '12',
+                formId: 'loan_amount_adjustment_form'
+            };
+            
+            fetch(`${BPP_URI}/forms/loan-adjustment`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(formData)
+            })
+            .then(response => {
+                const success = response.ok || response.status === 200;
+                return response.text().then(text => {
+                    showResult('submitResult', success, 'Form Submission Result', {
+                        status: response.status,
+                        response: text.substring(0, 200)
+                    });
+                });
+            })
+            .catch(err => {
+                showResult('submitResult', false, 'Form Submission Failed', { error: err.message });
+            });
+        }
+
+        // Auto-run all tests on page load
+        window.addEventListener('load', function() {
+            log('Page loaded. Ready to test.');
+            log('BPP_URI: ' + BPP_URI);
+        });
+    </script>
+</body>
+</html>

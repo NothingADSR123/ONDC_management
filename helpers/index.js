@@ -38,6 +38,7 @@ const responseInterceptor = (req, res, next) => {
 /**
  * HSTS (HTTP Strict Transport Security) Header Enabler
  * Enforces HTTPS in production environments
+ * IMPORTANT: Allows form endpoints to load in iframes/CORS for workbench
  */
 const hstsHeaderEnabler = (req, res, next) => {
   // Only enforce HSTS in production
@@ -50,7 +51,16 @@ const hstsHeaderEnabler = (req, res, next) => {
 
   // Additional security headers
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
+  
+  // Check if this is a form endpoint - allow iframe loading for workbench
+  const isFormEndpoint = req.path.includes('/forms/');
+  if (isFormEndpoint) {
+    res.setHeader('X-Frame-Options', 'ALLOWALL');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  } else {
+    res.setHeader('X-Frame-Options', 'DENY');
+  }
+  
   res.setHeader('X-XSS-Protection', '1; mode=block');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
 

@@ -52,12 +52,18 @@ scripts/run-migrations.js
 scripts/migrate-to-sequelize.js
 
 # ============================================================================
-# GITIGNORE ITSELF (Don't commit .gitignore to history)
-# ============================================================================
-
-# ============================================================================
 # TEMPORARY DOCUMENTATION (Development Working Notes)
 # ============================================================================
+# ============================================================================
+# FORM INTEGRATION DOCUMENTATION (Development Working Notes)
+# ============================================================================
+FORM_INTEGRATION_FIXES.md
+IMPLEMENTATION_STATUS.md
+KYC_FLOW_GUIDE.md
+KYC_IMPLEMENTATION_COMPLETE.md
+NEXT_STEPS.md
+WORKBENCH_REFERENCE.md
+STPL APIs - ONDC .txt
 DEPLOYMENT_CHECKLIST.md
 TEST_RESULTS.md
 MILESTONE_APRIL_11.md

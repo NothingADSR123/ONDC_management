@@ -41,7 +41,7 @@
                     ℹ️ We need your bank account details for loan disbursement and EMI collection
                 </div>
 
-                <form id="bankForm" onsubmit="submitBankDetails(event)">
+                <form id="bankForm">
                     
                     <div class="form-group">
                         <label for="bankName">Bank Name *</label>
@@ -93,6 +93,13 @@
     </div>
 
     <script>
+        // Get transaction_id and submission_id from URL
+        const urlParams = new URLSearchParams(window.location.search);
+        const transactionId = urlParams.get('transaction_id');
+        const submissionId = urlParams.get('submission_id');
+        
+        console.log('[Bank Details] Loaded with:', { transactionId, submissionId });
+        
         async function validateIFSC() {
             const ifscCode = document.getElementById('ifscCode').value.trim().toUpperCase();
             const ifscStatus = document.getElementById('ifscStatus');
@@ -133,6 +140,12 @@
 
         async function submitBankDetails(event) {
             event.preventDefault();
+
+            if (!transactionId || !submissionId) {
+                alert('Error: Missing transaction_id or submission_id from URL');
+                console.error('[Bank Details] Missing IDs from URL:', { transactionId, submissionId });
+                return;
+            }
 
             const bankName = document.getElementById('bankName').value.trim();
             const accountType = document.getElementById('accountType').value;
@@ -180,50 +193,61 @@
 
             if (hasError) return;
 
-            // Store data
-            sessionStorage.setItem('bankName', bankName);
-            sessionStorage.setItem('accountType', accountType);
-            sessionStorage.setItem('ifscCode', ifscCode);
-            sessionStorage.setItem('accountNo', accountNo);
+            // Build payload
+            const payload = {
+                transaction_id: transactionId,
+                submission_id: submissionId,
+                bank_name: bankName,
+                account_type: accountType,
+                ifsc_code: ifscCode,
+                account_no: accountNo
+            };
 
+            console.log('[Bank Details] Submitting payload:', JSON.stringify(payload));
+
+            // Disable submit button
             const submitBtn = document.getElementById('submitBtn');
             submitBtn.disabled = true;
             document.getElementById('btnText').innerHTML = '<div class="spinner-border"></div>Processing...';
 
             try {
-                // TODO: Call API to save bank details (if needed)
-                // For now, just proceed to next form
-                setTimeout(() => {
-                    window.location.href = '/forms/emandate.html';
-                }, 1000);
+                const response = await fetch('/ondc/forms/submit-bank-details', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(payload)
+                });
+
+                console.log('[Bank Details] Response status:', response.status);
+
+                if (response.ok) {
+                    const data = await response.json();
+                    console.log('[Bank Details] ✓ Success:', data);
+                    submitBtn.textContent = '✓ Bank Details Saved!';
+                    alert('Bank details saved successfully!');
+                } else {
+                    const errorData = await response.json();
+                    console.error('[Bank Details] ❌ Error:', errorData);
+                    alert(`Error: ${errorData.message || 'Failed to save bank details'}`);
+                    submitBtn.disabled = false;
+                    document.getElementById('btnText').innerHTML = '<span id="btnText">Continue → E-Mandate Authorization</span>';
+                }
             } catch (error) {
+                console.error('[Bank Details] Exception:', error.message);
                 alert(`Error: ${error.message}`);
                 submitBtn.disabled = false;
-                document.getElementById('btnText').textContent = 'Continue → E-Mandate Authorization';
+                document.getElementById('btnText').innerHTML = '<span id="btnText">Continue → E-Mandate Authorization</span>';
             }
         }
 
-        // Load saved values
-        window.addEventListener('load', () => {
-            const saved = {
-                bankName: sessionStorage.getItem('bankName'),
-                accountType: sessionStorage.getItem('accountType'),
-                ifscCode: sessionStorage.getItem('ifscCode'),
-                accountNo: sessionStorage.getItem('accountNo')
-            };
-
-            Object.keys(saved).forEach(key => {
-                if (saved[key]) {
-                    const field = document.getElementById(key);
-                    if (field) field.value = saved[key];
-                }
-            });
-
-            if (saved.ifscCode) validateIFSC();
-        });
-
-        document.getElementById('bankForm').addEventListener('input', (e) => {
-            sessionStorage.setItem(e.target.id, e.target.value);
+        // Setup form submission listener
+        document.addEventListener('DOMContentLoaded', () => {
+            const bankForm = document.getElementById('bankForm');
+            if (bankForm) {
+                bankForm.addEventListener('submit', submitBankDetails);
+                console.log('[Bank Details] Form listener attached');
+            }
         });
     </script>
 </body>

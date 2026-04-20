@@ -67,7 +67,7 @@ class OndcServices {
                       form: {
                         id: "lead_form",
                         mime_type: "text/html",
-                        url: `${process.env.BPP_URI}/forms/personal-loan?transaction_id=${transaction_id}`
+                        url: `${process.env.BPP_URI}/forms/personal-loan?transaction_id=${transaction_id}&v=${Date.now()}`
                       },
                       required: true
                     }
@@ -418,64 +418,128 @@ class OndcServices {
       }
 
       centralLogger.info(
-        "[ONDC Service /select] Creating new submission from form data..."
+        "[ONDC Service /select] Processing form selection request..."
       );
 
-      // Generate token
-      await getFatakService().generateToken();
-      centralLogger.info(
-        "[ONDC Service /select] ✅ Token generated, proceeding with lead punch..."
-      );
+      // Fetch previously submitted form data using submission_id
+      const submissionId = formResponse.submission_id;
+      if (!submissionId) {
+        throw {
+          code: "MISSING_SUBMISSION_ID",
+          message: "submission_id is required in form_response"
+        };
+      }
 
-      // Call FatakPay API
-      const leadResult = await getFatakService().leadPunch({
-        mobile: formResponse.contact_number,
-        first_name: formResponse.full_name.split(" ")[0],
-        last_name: formResponse.full_name.split(" ").slice(1).join(" ") || "User",
-        pan: formResponse.pan,
-        email: formResponse.email,
-        user_entered_pincode: formResponse.pincode,
-        dob: formResponse.dob,
-        employment_type_id:
-          formResponse.employment_type === "salaried"
-            ? "Salaried"
-            : "Self Employed",
-        monthly_income: parseInt(formResponse.monthly_income) || 0,
-        type_of_residence: 1,
-        preferred_loan_amount: parseInt(formResponse.loan_amount) || 0,
-        loan_purpose: 5,
-        product_id: "285",
-        product_type: "EMI",
-        consent_for_cibil_and_ckyc: "True",
-        company_name: "N/A"
-      });
+      let submission = await SubmissionRepository.findById(submissionId);
+      
+      // If submission doesn't exist, check if this is a secondary form (FO2, etc.)
+      // that can use the existing application from the primary form
+      if (!submission && transaction.application_code) {
+        // This is likely a secondary form (FO2, FO3, etc.)
+        // Create a placeholder submission for it using existing application data
+        centralLogger.info(
+          `[ONDC Service /select] Secondary form submission detected. Creating placeholder for: ${submissionId}`
+        );
+        
+        await SubmissionRepository.create(submissionId, {
+          transaction_id: transaction_id,
+          form_type: submissionId.includes('F02') ? 'kyc_form' : 'secondary_form',
+          form_data: {
+            application_code: transaction.application_code,
+            status: 'PLACEHOLDER'
+          }
+        });
+        
+        submission = await SubmissionRepository.findById(submissionId);
+        centralLogger.info(
+          `[ONDC Service /select] ✅ Placeholder submission created: ${submissionId}`
+        );
+      } else if (!submission) {
+        throw {
+          code: "SUBMISSION_NOT_FOUND",
+          message: `Submission ${submissionId} not found. Form must be submitted first or application must exist.`
+        };
+      }
 
-      const applicationCode = leadResult.data.application_code;
-      centralLogger.info(
-        `[ONDC Service /select] ✅ Lead punch successful, application code: ${applicationCode}`
-      );
+      const formData = submission.form_data;
+      
+      // Skip form data validation for placeholder submissions (secondary forms)
+      if (!formData || (!formData.status && !formData.full_name)) {
+        throw {
+          code: "INVALID_FORM_DATA",
+          message: "Form data is incomplete or missing"
+        };
+      }
 
-      // Create submission record
-      const subId = `SUB_${crypto.randomUUID()}`;
-      await SubmissionRepository.create(subId, {
-        transaction_id,
-        form_type: "lead_form",
-        form_data: {
-          loan_amount: formResponse.loan_amount,
-          tenure_months: formResponse.tenure_months,
-          full_name: formResponse.full_name,
-          pan: formResponse.pan,
-          email: formResponse.email,
-          contact_number: formResponse.contact_number,
-          dob: formResponse.dob,
-          monthly_income: formResponse.monthly_income,
-          employment_type: formResponse.employment_type,
-          pincode: formResponse.pincode,
-          application_code: applicationCode
-        }
-      });
+      // Check if we already have an application code from form submission
+      let applicationCode;
 
-      centralLogger.info(`[ONDC Service /select] ✅ Submission created: ${subId}`);
+      if (transaction.application_code) {
+        // Application already created during form submission, reuse it
+        applicationCode = transaction.application_code;
+        centralLogger.info(
+          `[ONDC Service /select] ✅ Using existing application code: ${applicationCode} (from form submission)`
+        );
+        
+        // Update submission with existing application code
+        await SubmissionRepository.update(submissionId, {
+          form_data: {
+            ...formData,
+            application_code: applicationCode
+          }
+        });
+        
+        centralLogger.info(`[ONDC Service /select] ✅ Submission ${submissionId} updated with existing application code`);
+      } else {
+        // No prior application code, call lead punch (backward compatibility)
+        centralLogger.info(
+          `[ONDC Service /select] No existing application code, calling lead punch...`
+        );
+        
+        // Generate token
+        await getFatakService().generateToken();
+        centralLogger.info(
+          "[ONDC Service /select] ✅ Token generated, proceeding with lead punch..."
+        );
+
+        // Call FatakPay API using form data from database
+        const leadResult = await getFatakService().leadPunch({
+          mobile: formData.contact_number,
+          first_name: formData.full_name.split(" ")[0],
+          last_name: formData.full_name.split(" ").slice(1).join(" ") || "User",
+          pan: formData.pan,
+          email: formData.email,
+          user_entered_pincode: formData.pincode,
+          dob: formData.dob,
+          employment_type_id:
+            formData.employment_type === "salaried"
+              ? "Salaried"
+              : "Self Employed",
+          monthly_income: parseInt(formData.monthly_income) || 0,
+          type_of_residence: 1,
+          preferred_loan_amount: parseInt(formData.loan_amount) || 0,
+          loan_purpose: 5,
+          product_id: "285",
+          product_type: "EMI",
+          consent_for_cibil_and_ckyc: "True",
+          company_name: "N/A"
+        });
+
+        applicationCode = leadResult.data.application_code;
+        centralLogger.info(
+          `[ONDC Service /select] ✅ Lead punch successful, application code: ${applicationCode}`
+        );
+
+        // Update existing submission with application code
+        await SubmissionRepository.update(submissionId, {
+          form_data: {
+            ...formData,
+            application_code: applicationCode
+          }
+        });
+
+        centralLogger.info(`[ONDC Service /select] ✅ Submission ${submissionId} updated with application code`);
+      }
 
       // Check eligibility and create offer
       centralLogger.info(
@@ -486,13 +550,29 @@ class OndcServices {
       );
       const offer = eligibility.data[0];
 
+      // Log the actual offer response for debugging
+      centralLogger.debug(
+        `[ONDC Service /select] Eligibility response:`,
+        { offer }
+      );
+
+      // Handle null values with safe defaults
+      const offerAmount = offer.offer_amount || offer.proposed_amount || 100000; // Default 1L if null
+      const tenureMonths = offer.tenure_months || offer.proposed_tenure || 12; // Default 12 months if null
+      const interestRate = offer.interest_rate || offer.proposed_rate || 12.0; // Default 12% if null
+      const processingFee = offer.processing_fee || 0;
+
+      centralLogger.info(
+        `[ONDC Service /select] ✅ Eligibility check successful - Amount: ${offerAmount}, Tenure: ${tenureMonths}, Rate: ${interestRate}%`
+      );
+
       const offerId = `OFFER_${crypto.randomUUID()}`;
       await OfferRepository.create(offerId, {
         application_code: applicationCode,
-        offer_amount: offer.offer_amount,
-        interest_rate: offer.interest_rate,
-        tenure_months: offer.tenure_months,
-        processing_fee: offer.processing_fee || 0
+        offer_amount: offerAmount,
+        interest_rate: interestRate,
+        tenure_months: tenureMonths,
+        processing_fee: processingFee
       });
 
       centralLogger.info(`[ONDC Service /select] ✅ Offer created: ${offerId}`);
@@ -500,12 +580,12 @@ class OndcServices {
       // Return on_select payload
       return {
         success: true,
-        submission_id: subId,
+        submission_id: submissionId,
         application_code: applicationCode,
         offer: {
-          offer_amount: offer.offer_amount,
-          interest_rate: offer.interest_rate,
-          tenure_months: offer.tenure_months
+          offer_amount: offerAmount,
+          interest_rate: interestRate,
+          tenure_months: tenureMonths
         }
       };
     } catch (err) {

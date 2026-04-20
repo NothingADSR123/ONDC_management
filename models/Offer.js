@@ -24,6 +24,10 @@ module.exports = (sequelize) => {
       type: DataTypes.INTEGER,
       allowNull: false
     },
+    processing_fee: {
+      type: DataTypes.DECIMAL(12, 2),
+      defaultValue: 0
+    },
     emi_amount: DataTypes.DECIMAL(12, 2),
     total_payable: DataTypes.DECIMAL(12, 2),
     accepted: {

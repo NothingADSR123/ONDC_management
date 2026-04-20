@@ -8,11 +8,10 @@ class OfferRepository {
     return await Offer.create({
       offer_id: offerId,
       application_code: data.application_code,
-      loan_amount: data.loan_amount || data.offer_amount,
-      tenure: data.tenure || data.tenure_months,
+      offer_amount: data.offer_amount || data.loan_amount,
+      tenure_months: data.tenure_months || data.tenure,
       interest_rate: data.interest_rate,
-      offer_data: data.offer_data,
-      status: data.status || 'PENDING'
+      processing_fee: data.processing_fee || 0
     });
   }
 
@@ -36,12 +35,11 @@ class OfferRepository {
   }
 
   /**
-   * Find by application code
+   * Find by application code (returns first/latest offer)
    */
   static async findByApplicationCode(appCode) {
-    return await Offer.findAll({
-      where: { application_code: appCode },
-      order: [['createdAt', 'DESC']]
+    return await Offer.findOne({
+      where: { application_code: appCode }
     });
   }
 
@@ -66,22 +64,22 @@ class OfferRepository {
   }
 
   /**
-   * Accept offer (backward compatibility)
+   * Accept offer
    */
   static async accept(offerId) {
     return await Offer.update(
-      { status: 'ACCEPTED' },
+      { accepted: true, accepted_at: new Date() },
       { where: { offer_id: offerId }, returning: true }
     );
   }
 
   /**
-   * Find by status
+   * Find accepted offers
    */
-  static async findByStatus(status) {
+  static async findAccepted(filters = {}) {
     return await Offer.findAll({
-      where: { status },
-      order: [['createdAt', 'DESC']]
+      where: { ...filters, accepted: true },
+      order: [['accepted_at', 'DESC']]
     });
   }
 
