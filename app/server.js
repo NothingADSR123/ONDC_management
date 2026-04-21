@@ -142,15 +142,7 @@ const initializeServer = (port) => {
         res.setHeader('Access-Control-Allow-Origin', '*');
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, DELETE');
         res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-        res.setHeader('X-Frame-Options', 'ALLOWALL');
-        
-        // Re-apply headers just before sending to survive ngrok stripping
-        const originalEnd = res.end;
-        res.end = function(...args) {
-          res.setHeader('Access-Control-Allow-Origin', '*');
-          res.setHeader('X-Frame-Options', 'ALLOWALL');
-          return originalEnd.apply(res, args);
-        };
+        res.setHeader('Content-Security-Policy', 'frame-ancestors *');
       }
       next();
     });
@@ -183,7 +175,7 @@ const initializeServer = (port) => {
       res.header("Access-Control-Allow-Origin", "*");
       res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
       res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
-      res.header("X-Frame-Options", "ALLOWALL");
+      res.header("Content-Security-Policy", "frame-ancestors *");
       res.status(200).end();
     });
 
@@ -193,10 +185,13 @@ const initializeServer = (port) => {
       res.header("Access-Control-Allow-Origin", "*");
       res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
       res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
-      res.header("X-Frame-Options", "ALLOWALL");
+      res.header("Content-Security-Policy", "frame-ancestors *");
       
       const formName = req.params.formName;
-      const formPath = require('path').join(__dirname, '../public/forms', formName);
+      const path = require('path');
+      // Prevent path traversal attacks by using basename
+      const safeName = path.basename(formName);
+      const formPath = path.join(__dirname, '../public/forms', safeName);
       res.sendFile(formPath, (err) => {
         if (err) {
           centralLogger.error(`Form not found: ${formName}`, err);
