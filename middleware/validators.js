@@ -33,10 +33,19 @@ const validateAccountNumber = (account) => {
 };
 
 const validateDOB = (dob) => {
-    const re = /^\d{4}-\d{2}-\d{2}$/;
-    if (!re.test(dob)) return false;
-    const date = new Date(dob);
-    return date instanceof Date && !isNaN(date);
+    // Handle YYYY-MM-DD
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
+        const date = new Date(dob);
+        return date instanceof Date && !isNaN(date);
+    }
+    // Handle DD/MM/YYYY or DD-MM-YYYY
+    if (/^\d{2}[\/-]\d{2}[\/-]\d{4}$/.test(dob)) {
+        const parts = dob.split(/[\/-]/);
+        const isoDob = `${parts[2]}-${parts[1]}-${parts[0]}`;
+        const date = new Date(isoDob);
+        return date instanceof Date && !isNaN(date);
+    }
+    return false;
 };
 
 /**

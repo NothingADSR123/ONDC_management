@@ -1,262 +1,87 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
+
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Loan Application</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <style>
-        body { background: #f5f7fa; min-height: 100vh; padding: 20px 0; }
-        .container { max-width: 600px; margin-top: 30px; }
-        .card { border: 0; border-radius: 15px; box-shadow: 0 5px 20px rgba(0,0,0,0.1); }
-        .card-header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border-radius: 15px 15px 0 0; padding: 25px; }
-        h2 { font-size: 24px; font-weight: 700; margin: 0; }
-        .step-indicator { font-size: 12px; opacity: 0.9; margin-top: 5px; }
-        .card-body { padding: 30px; }
-        .form-group label { font-weight: 600; color: #333; margin-bottom: 8px; font-size: 14px; }
-        .form-group input, .form-group select { border-radius: 6px; border: 1px solid #ddd; padding: 10px; }
-        .form-group input:focus, .form-group select:focus { border-color: #667eea; outline: none; box-shadow: 0 0 5px rgba(102, 126, 234, 0.3); }
-        .amount-display { font-size: 24px; font-weight: 700; color: #667eea; text-align: center; margin: 15px 0; }
-        .btn-next { width: 100%; padding: 12px; font-weight: 600; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border: 0; margin-top: 25px; border-radius: 8px; color: white; }
-        .btn-next:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(102, 126, 234, 0.3); color: white; }
-        .btn-next:disabled { opacity: 0.6; cursor: not-allowed; }
-        .tenure-option { margin: 8px 0; }
-        .radio-label { font-weight: 500; margin-left: 8px; cursor: pointer; }
-        .help-text { font-size: 12px; color: #999; margin-top: 5px; }
-        .form-section h5 { font-size: 16px; }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>User Details</title>
 </head>
+
 <body>
-    <div class="container">
-        <div class="card">
-            <div class="card-header">
-                <h2>📊 Personal Loan Application</h2>
-                <div class="step-indicator">Complete all fields to apply</div>
-            </div>
-            <div class="card-body">
-                <form id="loanForm">
-                    <!-- Personal Details Section -->
-                    <div class="form-section">
-                        <h5 style="margin-bottom: 15px; color: #333; border-bottom: 2px solid #667eea; padding-bottom: 10px;">Personal Details</h5>
-                        <div class="row">
-                            <div class="col-md-6">
-                                <div class="form-group">
-                                    <label for="fullName">Full Name *</label>
-                                    <input type="text" id="fullName" name="fullName" required placeholder="John Doe">
-                                </div>
-                            </div>
-                            <div class="col-md-6">
-                                <div class="form-group">
-                                    <label for="contactNumber">Mobile Number *</label>
-                                    <input type="tel" id="contactNumber" name="contactNumber" required placeholder="9876543210">
-                                </div>
-                            </div>
-                        </div>
-                        <div class="row">
-                            <div class="col-md-6">
-                                <div class="form-group">
-                                    <label for="email">Email *</label>
-                                    <input type="email" id="email" name="email" required placeholder="john@example.com">
-                                </div>
-                            </div>
-                            <div class="col-md-6">
-                                <div class="form-group">
-                                    <label for="dob">Date of Birth *</label>
-                                    <input type="date" id="dob" name="dob" required>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="row">
-                            <div class="col-md-6">
-                                <div class="form-group">
-                                    <label for="pan">PAN *</label>
-                                    <input type="text" id="pan" name="pan" required placeholder="ABCDE1234F" maxlength="10">
-                                </div>
-                            </div>
-                            <div class="col-md-6">
-                                <div class="form-group">
-                                    <label for="pincode">Pincode *</label>
-                                    <input type="text" id="pincode" name="pincode" required placeholder="110001" maxlength="6">
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+  <!-- Fixed action to point to our BPP's POST endpoint -->
+  <form action="/ondc/forms/personal-loan" method="POST">
+    <label for="panName">Name as Per PAN</label>
+    <input type="text" id="panName" name="panName" required />
+    <label for="personalemail">Personal Email</label>
+    <input type="text" id="email" name="personalemail" />
+    <label for="officialemail">Official Email</label>
+    <input type="text" id="officialEmail" name="officialemail" />
+    <label for="dob">Date of Birth</label>
+    <input type="date" id="dob" name="dob" required />
+    <label for="gender">Gender</label>
+    <select name="gender" id="gender" required>
+      <option value="">Select gender</option>
+      <option value="male">Male</option>
+      <option value="female">Female</option>
+      <option value="transgender">Transgender</option>
+    </select>
+    <label for="pan">PAN</label>
+    <input type="text" id="pan" name="pan" required />
+    <label for="contactNumber">contact number</label>
+    <input type="text" id="contactNumber" name="contactNumber" required />
+    <label for="employmentType">Employment type</label>
+    <select name="employmentType" id="employmentType" required>
+      <option value="">Select Employment Type</option>
+      <option value="salaried">Salaried</option>
+      <option value="selfEmployed">Self Employment</option>
+    </select>
+    <label for="income">Income</label>
+    <input type="number" id="income" name="income" required />
+    <label for="companyName">Company Name</label>
+    <input type="text" id="companyName" name="companyName" required />
+    <label for="udyamNumber">UDYAM Number</label>
+    <input type="text" id="udyamNumber" name="udyamNumber" />
+    <label for="addressL1">Address Line 1</label>
+    <input type="text" id="addressL1" name="addressL1" />
+    <label for="addressL2">Address Line 2</label>
+    <input type="text" id="addressL2" name="addressL2" />
+    <label for="city">City</label>
+    <input type="text" id="city" name="city" />
+    <label for="state">State</label>
+    <input type="text" id="state" name="state" />
+    <label for="pincode">Pin Code</label>
+    <input type="text" id="pincode" name="pincode" />
+    <label for="aa_id">Account Aggregator ID</label>
+    <input type="text" id="aa_id" name="aa_id" optional/>
+    <label for="endUse">End Use</label>
+    <select name="endUse" id="endUse" required>
+      <option value="">Select End Use</option>
+      <option value="consumerDurablePurchase">Purchase of Consumer Durables</option>
+      <option value="education">Education</option>
+      <option value="travel">Travel</option>
+      <option value="health">Health</option>
+      <option value="other">Other Consumption Purposes</option>
+    </select>
+    <label for="bureauConsent">Bureau Consent</label>
+    <input type="checkbox" id="bureauConsent" name="bureauConsent" required/>
 
-                    <!-- Employment Section -->
-                    <div class="form-section">
-                        <h5 style="margin-bottom: 15px; margin-top: 25px; color: #333; border-bottom: 2px solid #667eea; padding-bottom: 10px;">Employment Details</h5>
-                        <div class="row">
-                            <div class="col-md-6">
-                                <div class="form-group">
-                                    <label for="employmentType">Employment Type *</label>
-                                    <select id="employmentType" name="employmentType" required>
-                                        <option value="">Select</option>
-                                        <option value="salaried">Salaried</option>
-                                        <option value="self_employed">Self Employed</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <div class="col-md-6">
-                                <div class="form-group">
-                                    <label for="income">Monthly Income (₹) *</label>
-                                    <input type="number" id="income" name="income" required placeholder="50000" min="0">
-                                </div>
-                            </div>
-                        </div>
-                        <div class="form-group">
-                            <label for="company_name">Company Name</label>
-                            <input type="text" id="company_name" name="company_name" placeholder="Your Company">
-                        </div>
-                    </div>
+    <label for="derivedData">Derived Data</label>
+    <input name="derivedData" type="file" accept=".json" />
 
-                    <!-- Loan Details Section -->
-                    <div class="form-section">
-                        <h5 style="margin-bottom: 15px; margin-top: 25px; color: #333; border-bottom: 2px solid #667eea; padding-bottom: 10px;">Loan Requirements</h5>
-                        <div class="form-group">
-                            <label for="loan_amount">Loan Amount Required *</label>
-                            <div class="amount-display">₹<span id="amountValue">100000</span></div>
-                            <input type="range" id="loan_amount" name="loan_amount" min="10000" max="500000" step="10000" value="100000">
-                            <div class="help-text">Min: ₹10,000 | Max: ₹5,00,000</div>
-                        </div>
-                        <div class="form-group" style="margin-top: 20px;">
-                            <label>📅 Loan Tenure (EMI Period) *</label>
-                            <div class="tenure-option">
-                                <input type="radio" id="tenure12" name="tenure_months" value="12" checked>
-                                <label class="radio-label" for="tenure12">12 Months</label>
-                            </div>
-                            <div class="tenure-option">
-                                <input type="radio" id="tenure24" name="tenure_months" value="24">
-                                <label class="radio-label" for="tenure24">24 Months</label>
-                            </div>
-                            <div class="tenure-option">
-                                <input type="radio" id="tenure36" name="tenure_months" value="36">
-                                <label class="radio-label" for="tenure36">36 Months</label>
-                            </div>
-                        </div>
-                    </div>
+    <input type="hidden" id="formId" name="formId" value="F01">
+    <!-- Inject transaction_id to maintain flow context -->
+    <input type="hidden" id="transaction_id" name="transaction_id" value="">
+    <input type="submit" value="Submit">
+  </form>
 
-                    <button type="submit" class="btn btn-next" id="submitBtn">Submit Application</button>
-                </form>
-            </div>
-        </div>
-    </div>
-
-    <script>
-        // Get transaction_id from URL
-        const urlParams = new URLSearchParams(window.location.search);
-        const transactionId = urlParams.get('transaction_id');
-        
-        // Update loan amount display
-        document.getElementById('loan_amount').addEventListener('change', function() {
-            const amount = parseInt(this.value).toLocaleString('en-IN');
-            document.getElementById('amountValue').textContent = amount;
-        });
-        
-        // Form submission
-        async function submitForm(event) {
-            event.preventDefault();
-            
-            // Validate form
-            const fullName = document.getElementById('fullName').value.trim();
-            const contactNumber = document.getElementById('contactNumber').value.trim();
-            const email = document.getElementById('email').value.trim();
-            const dob = document.getElementById('dob').value;
-            const pan = document.getElementById('pan').value.trim().toUpperCase();
-            const pincode = document.getElementById('pincode').value.trim();
-            const employmentType = document.getElementById('employmentType').value;
-            const income = document.getElementById('income').value.trim();
-            
-            // Validate PAN format
-            const panRegex = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
-            if (!panRegex.test(pan)) {
-                alert('Invalid PAN format. Expected: ABCDE1234F');
-                return;
-            }
-            
-            // Validate email
-            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-            if (!emailRegex.test(email)) {
-                alert('Invalid email format');
-                return;
-            }
-            
-            // Validate mobile
-            const mobileRegex = /^[0-9]{10}$/;
-            if (!mobileRegex.test(contactNumber)) {
-                alert('Mobile number must be 10 digits');
-                return;
-            }
-            
-            // Validate pincode
-            const pincodeRegex = /^[0-9]{6}$/;
-            if (!pincodeRegex.test(pincode)) {
-                alert('Pincode must be 6 digits');
-                return;
-            }
-            
-            if (!fullName || !contactNumber || !email || !dob || !pan || !pincode || !employmentType || !income) {
-                alert('Please fill all required fields');
-                return;
-            }
-            
-            // Build payload exactly matching test format
-            const payload = {
-                context: {
-                    transaction_id: transactionId
-                },
-                message: {
-                    formId: 'lead_form',
-                    full_name: fullName,
-                    contactNumber: contactNumber,
-                    pan: pan,
-                    personalemail: email,
-                    dob: dob,
-                    income: parseInt(income),
-                    employmentType: employmentType,
-                    pincode: pincode,
-                    company_name: document.getElementById('company_name').value.trim() || 'N/A',
-                    loan_amount: document.getElementById('loan_amount').value,
-                    tenure_months: document.querySelector('input[name="tenure_months"]:checked').value
-                }
-            };
-            
-            // Disable submit button
-            const submitBtn = document.getElementById('submitBtn');
-            submitBtn.disabled = true;
-            submitBtn.textContent = '⏳ Submitting...';
-            
-            try {
-                const response = await fetch('/ondc/forms/submit', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify(payload)
-                });
-                
-                if (response.ok) {
-                    const data = await response.json();
-                    submitBtn.textContent = '✓ Application Submitted!';
-                    alert('Application submitted successfully!');
-                } else {
-                    const error = await response.json().catch(() => ({}));
-                    throw new Error(error.message?.error?.message || `HTTP ${response.status}`);
-                }
-            } catch (error) {
-                submitBtn.disabled = false;
-                submitBtn.textContent = 'Submit Application';
-                alert('Error: ' + error.message);
-            }
-        }
-        
-        // Attach listener to form - NOT inline
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', function() {
-                document.getElementById('loanForm').addEventListener('submit', submitForm);
-            });
-        } else {
-            document.getElementById('loanForm').addEventListener('submit', submitForm);
-        }
-    </script>
+  <script>
+    // Extract transaction_id from URL and inject into form
+    const urlParams = new URLSearchParams(window.location.search);
+    const transactionId = urlParams.get('transaction_id');
+    if (transactionId) {
+      document.getElementById('transaction_id').value = transactionId;
+    }
+  </script>
 </body>
+
 </html>

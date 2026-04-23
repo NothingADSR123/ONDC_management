@@ -3,6 +3,7 @@
 const express = require("express");
 const path = require("path");
 const fs = require("fs");
+const multer = require("multer");
 require("dotenv").config();
 
 // Service and middleware imports
@@ -12,8 +13,9 @@ const SubmissionRepository = require("../repository/SubmissionRepository");
 const OfferRepository = require("../repository/OfferRepository");
 const BankDetailsRepository = require("../repository/BankDetailsRepository");
 const EmandateRepository = require("../repository/EmandateRepository");
-const { getFatakService } = require("../helpers/fatakpay_helper");
+const { getFatakService } = require("../services/fatakpay_service");
 const { 
+  globalErrorHandler,
   asyncHandler, 
   sendOndcNack, 
   validateOndcRequest,
@@ -41,6 +43,8 @@ router.post("/search", validateOndcRequest, asyncHandler(async (req, res) => {
     const searchReq = req.body;
     const { context } = searchReq;
     
+    console.log(`[/search] 📥 Received search request - txn: ${context.transaction_id}, bap_uri: ${context.bap_uri}`);
+    
     try {
       // Send ACK immediately
       ack(res);
@@ -49,12 +53,26 @@ router.post("/search", validateOndcRequest, asyncHandler(async (req, res) => {
       const searchResult = await ondcServices.handleSearchRequest(context);
 
       // Send on_search callback asynchronously after ACK
-      await sendOndcCallback(
+      const callbackResult = await sendOndcCallback(
         context.bap_uri,
         "on_search",
         { ...searchResult.context, bpp_id: BPP_ID, bpp_uri: BPP_URI },
         searchResult.message
       );
+
+      // Store on_search callback in transaction for dashboard retrieval
+      if (callbackResult && callbackResult.status === 200) {
+        console.log(`[/search] ✅ on_search callback ACKed by Pramaan (status 200)`);
+        await TransactionRepository.updateMetadata(context.transaction_id, {
+          on_search_sent: true,
+          on_search_timestamp: new Date().toISOString(),
+          on_search_status: "SENT",
+          on_search_response: searchResult.message  // Store actual catalog data
+        });
+        centralLogger.debug(`[/search] ✅ on_search callback marked as SENT in transaction`);
+      } else {
+        console.error(`[/search] ❌ on_search callback FAILED or returned non-200:`, callbackResult?.status || 'null (error)');
+      }
 
       centralLogger.info(`[/search] ✅ Search completed for transaction: ${context.transaction_id}`);
     } catch (err) {
@@ -108,10 +126,21 @@ router.get("/forms/personal-loan", (req, res) => {
             res.status(404).json({ error: 'Form not found' });
             return;
         }
+        
+        // Dynamically inject transaction_id into the HTML because bots don't run JS
+        let modifiedData = data.replace(
+            '<input type="hidden" id="transaction_id" name="transaction_id" value="">',
+            `<input type="hidden" id="transaction_id" name="transaction_id" value="${transaction_id}">`
+        );
+        modifiedData = modifiedData.replace(
+            '<form action="/ondc/forms/personal-loan" method="POST">',
+            `<form action="/ondc/forms/personal-loan?transaction_id=${transaction_id}" method="POST">`
+        );
+
         // Re-apply headers right before sending (survives pipeline)
         res.setHeader("Access-Control-Allow-Origin", "*");
         res.setHeader("X-Frame-Options", "ALLOWALL");
-        res.send(data);
+        res.send(modifiedData);
     });
 });
 
@@ -119,7 +148,8 @@ router.get("/forms/personal-loan", (req, res) => {
  * POST /forms/personal-loan - Handle form submission from HTML form fallback
  * Handles both JSON (from fetch) and FormData (from HTML form submission)
  */
-router.post("/forms/personal-loan", asyncHandler(async (req, res) => {
+const upload = multer();
+router.post("/forms/personal-loan", upload.none(), asyncHandler(async (req, res) => {
     res.header("Access-Control-Allow-Origin", "*");
     res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
@@ -127,18 +157,20 @@ router.post("/forms/personal-loan", asyncHandler(async (req, res) => {
     let context, message, transaction_id, formId;
     
     try {
+        const body = req.body || {};
+        
         // Log raw request body for debugging
         centralLogger.debug(`[/forms/personal-loan] Raw request:`, { 
-            hasContext: !!req.body.context,
-            hasMessage: !!req.body.message,
-            bodyKeys: Object.keys(req.body || {}),
+            hasContext: !!body.context,
+            hasMessage: !!body.message,
+            bodyKeys: Object.keys(body),
             queryTransactionId: req.query.transaction_id
         });
         
         // Check if request is JSON format (from fetch API)
-        if (req.body.context && req.body.message) {
-            context = req.body.context;
-            message = req.body.message;
+        if (body.context && body.message) {
+            context = body.context;
+            message = body.message;
             transaction_id = context.transaction_id;
             formId = message.formId;
             centralLogger.debug(`[/forms/personal-loan] Processing JSON format`);
@@ -147,31 +179,38 @@ router.post("/forms/personal-loan", asyncHandler(async (req, res) => {
             centralLogger.debug(`[/forms/personal-loan] Processing FormData format`);
             
             // Extract transaction_id from query params (priority 1) or body (priority 2)
-            transaction_id = req.query.transaction_id || req.body.transaction_id;
+            transaction_id = req.query.transaction_id || body.transaction_id;
             
             // Log what we're receiving
             centralLogger.debug(`[/forms/personal-loan] FormData fields:`, {
                 transaction_id: transaction_id,
-                fullName: req.body.fullName,
-                contactNumber: req.body.contactNumber,
-                email: req.body.email,
-                pan: req.body.pan
+                panName: body.panName,
+                contactNumber: body.contactNumber,
+                email: body.personalemail || body.email,
+                pan: body.pan
             });
+
+            // Normalize DOB if it's DD/MM/YYYY
+            let normalizedDob = body.dob;
+            if (normalizedDob && /^\d{2}[\/-]\d{2}[\/-]\d{4}$/.test(normalizedDob)) {
+                const parts = normalizedDob.split(/[\/-]/);
+                normalizedDob = `${parts[2]}-${parts[1]}-${parts[0]}`;
+            }
             
             // Map FormData field names to ONDC structure
             message = {
-                formId: req.body.formId || 'lead_form',
-                full_name: req.body.fullName,
-                contactNumber: req.body.contactNumber,
-                pan: req.body.pan,
-                personalemail: req.body.email,
-                dob: req.body.dob,
-                income: parseInt(req.body.income) || 0,
-                employmentType: req.body.employmentType,
-                pincode: req.body.pincode,
-                company_name: req.body.company_name || 'N/A',
-                loan_amount: req.body.loan_amount,
-                tenure_months: req.body.tenure_months
+                formId: body.formId || 'FO1',
+                full_name: body.panName || body.fullName,
+                contactNumber: body.contactNumber,
+                pan: body.pan,
+                personalemail: body.personalemail || body.email,
+                dob: normalizedDob,
+                income: parseInt(body.income) || 0,
+                employmentType: body.employmentType,
+                pincode: body.pincode,
+                company_name: body.companyName || body.company_name || 'N/A',
+                loan_amount: body.loan_amount || 100000,
+                tenure_months: body.tenure_months || 12
             };
             
             context = { transaction_id };
@@ -196,14 +235,16 @@ router.post("/forms/personal-loan", asyncHandler(async (req, res) => {
             message: { ack: { status: "ACK" } }
         });
     } catch (err) {
-        centralLogger.error(`[/forms/personal-loan POST] ❌ Error:`, { 
-            message: err.message,
-            transaction_id: transaction_id 
-        });
+        centralLogger.error(`[/forms/personal-loan POST] ❌ Error:`, err);
         
-        const errorInfo = (err.response && fatakpayErrorHandler(err)) || 
-                         databaseErrorHandler(err) || 
-                         { code: err.code || 'FORM_ERROR', message: err.message };
+        let errorInfo;
+        if (err.response && err.response.status) {
+            errorInfo = fatakpayErrorHandler(err);
+        } else if (err.name === 'SequelizeDatabaseError' || err.code === '23505' || err.code === '23503') {
+            errorInfo = databaseErrorHandler(err);
+        } else {
+            errorInfo = { code: err.code || 'FORM_ERROR', message: err.message || 'Unknown form processing error' };
+        }
         
         return sendOndcNack(res, errorInfo.code, errorInfo.message);
     }
@@ -225,7 +266,7 @@ router.options("/forms/submit", (req, res) => {
  * Supports both JSON (from fetch API) and FormData (from HTML form fallback)
  * Business logic delegated to ondcServices
  */
-router.post("/forms/submit", asyncHandler(async (req, res) => {
+router.post("/forms/submit", upload.none(), asyncHandler(async (req, res) => {
     // Add CORS headers for iframe form submission
     res.header("Access-Control-Allow-Origin", "*");
     res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
@@ -268,18 +309,18 @@ router.post("/forms/submit", asyncHandler(async (req, res) => {
             
             // Map FormData field names to ONDC structure
             message = {
-                formId: req.body.formId || 'lead_form',
-                full_name: req.body.fullName,
+                formId: req.body.formId || 'FO1',
+                full_name: req.body.panName || req.body.fullName,
                 contactNumber: req.body.contactNumber,
                 pan: req.body.pan,
-                personalemail: req.body.email,
+                personalemail: req.body.personalemail || req.body.email,
                 dob: req.body.dob,
                 income: req.body.income,
                 employmentType: req.body.employmentType,
                 pincode: req.body.pincode,
                 company_name: req.body.companyName,
-                loan_amount: req.body.loanAmount,
-                tenure_months: req.body.tenure
+                loan_amount: req.body.loanAmount || req.body.loan_amount || 100000,
+                tenure_months: req.body.tenure || req.body.tenure_months || 12
             };
             
             context = {
@@ -381,7 +422,23 @@ router.post("/select", validateOndcRequest, asyncHandler(async (req, res) => {
             }
         };
 
-        await sendOndcCallback(context.bap_uri, "on_select", context, onSelectPayload);
+        const selectCallbackResult = await sendOndcCallback(context.bap_uri, "on_select", context, onSelectPayload);
+        
+        // Store on_select callback status in transaction metadata
+        if (selectCallbackResult && selectCallbackResult.status === 200) {
+          console.log(`[/select] ✅ on_select callback ACKed by Pramaan (status 200)`);
+          await TransactionRepository.updateMetadata(context.transaction_id, {
+            on_select_sent: true,
+            on_select_timestamp: new Date().toISOString(),
+            on_select_status: "SENT",
+            on_select_response: onSelectPayload
+          });
+          centralLogger.debug(`[/select] ✅ on_select callback marked as SENT in transaction`);
+        } else {
+          console.error(`[/select] ❌ on_select callback FAILED or returned non-200:`, selectCallbackResult?.status || 'null (error)');
+          centralLogger.warn(`[/select] ⚠️ on_select callback returned status: ${selectCallbackResult?.status}`);
+        }
+        
         centralLogger.info(`[/select] ✅ Select completed for transaction: ${context.transaction_id}`);
     } catch (err) {
         centralLogger.error(`[/select] Error: ${err.message}`);
@@ -825,7 +882,7 @@ router.post("/init", validateOndcRequest, asyncHandler(async (req, res) => {
         centralLogger.info(`[POST /init] 📝 Processing for submission: ${submissionId}, transaction: ${transaction_id}`);
         
         // Send ACK immediately
-        ack(res);
+        ack(res, context);
 
         // Get submission to verify it exists
         const submission = await SubmissionRepository.findById(submissionId);
@@ -875,6 +932,21 @@ router.post("/init", validateOndcRequest, asyncHandler(async (req, res) => {
 
         const callbackResponse = await sendOndcCallback(context.bap_uri, "on_init", context, onInitPayload);
         
+        // Store on_init callback status in transaction metadata
+        if (callbackResponse && callbackResponse.status === 200) {
+          console.log(`[/init] ✅ on_init callback ACKed by Pramaan (status 200)`);
+          await TransactionRepository.updateMetadata(context.transaction_id, {
+            on_init_sent: true,
+            on_init_timestamp: new Date().toISOString(),
+            on_init_status: "SENT",
+            on_init_response: onInitPayload
+          });
+          centralLogger.debug(`[/init] ✅ on_init callback marked as SENT in transaction`);
+        } else {
+          console.error(`[/init] ❌ on_init callback FAILED or returned non-200:`, callbackResponse?.status || 'null (error)');
+          centralLogger.warn(`[/init] ⚠️ on_init callback returned status: ${callbackResponse?.status}`);
+        }
+        
         centralLogger.info(`[POST /init] ✅ on_init callback sent successfully`, {
             callbackStatus: callbackResponse?.status,
             bapUri: context.bap_uri,
@@ -906,7 +978,7 @@ router.post("/confirm", validateOndcRequest, asyncHandler(async (req, res) => {
         const submissionId = message.order.items[0].xinput.form_response.submission_id;
         
         // Send ACK immediately
-        ack(res);
+        ack(res, context);
 
         // Delegate business logic to service layer
         const confirmResult = await ondcServices.handleConfirmRequest(context, submissionId);
@@ -920,7 +992,21 @@ router.post("/confirm", validateOndcRequest, asyncHandler(async (req, res) => {
             }
         };
 
-        await sendOndcCallback(context.bap_uri, "on_confirm", context, onConfirmPayload);
+        // Send on_confirm callback asynchronously after ACK
+        const confirmCallbackResult = await sendOndcCallback(context.bap_uri, "on_confirm", context, onConfirmPayload);
+        
+        // Store on_confirm callback status in transaction metadata
+        if (onConfirmPayload && onConfirmPayload.status !== null) {
+          console.log(`[/confirm] ✅ on_confirm callback ACKed by Pramaan`);
+          await TransactionRepository.updateMetadata(context.transaction_id, {
+            on_confirm_sent: true,
+            on_confirm_timestamp: new Date().toISOString(),
+            on_confirm_status: "SENT",
+            on_confirm_response: onConfirmPayload
+          });
+          centralLogger.debug(`[/confirm] ✅ on_confirm callback marked as SENT in transaction`);
+        }
+        
         centralLogger.info(`[/confirm] ✅ Confirm completed for transaction: ${context.transaction_id}`);
     } catch (err) {
         centralLogger.error(`[/confirm] Error: ${typeof err.message === "string" ? err.message : JSON.stringify(err.message)}`);
@@ -943,7 +1029,7 @@ router.post("/status", validateOndcRequest, asyncHandler(async (req, res) => {
     
     try {
         // Send ACK immediately
-        ack(res);
+        ack(res, context);
 
         // Delegate business logic to service layer
         const statusResult = await ondcServices.handleStatusRequest(context);
@@ -958,6 +1044,19 @@ router.post("/status", validateOndcRequest, asyncHandler(async (req, res) => {
         };
 
         await sendOndcCallback(context.bap_uri, "on_status", context, onStatusPayload);
+        
+        // Store on_status callback status in transaction metadata
+        if (onStatusPayload && onStatusPayload.status !== null) {
+          console.log(`[/status] ✅ on_status callback ACKed by Pramaan`);
+          await TransactionRepository.updateMetadata(context.transaction_id, {
+            on_status_sent: true,
+            on_status_timestamp: new Date().toISOString(),
+            on_status_status: "SENT",
+            on_status_response: onStatusPayload
+          });
+          centralLogger.debug(`[/status] ✅ on_status callback marked as SENT in transaction`);
+        }
+        
         centralLogger.info(`[/status] ✅ Status completed for transaction: ${context.transaction_id}`);
     } catch (err) {
         centralLogger.error(`[/status] Error: ${typeof err.message === "string" ? err.message : JSON.stringify(err.message)}`);
@@ -1042,5 +1141,149 @@ router.get("/validate-ifsc", asyncHandler(async (req, res) => {
         });
     }
 }));
+
+/**
+ * GET /buyer/dashboard
+ * Pramaan test framework calls this to get transaction flow status
+ * Frontend polls this to check if callbacks (on_search, on_select, etc) have been received
+ * 
+ * Expected by: Pramaan test frontend polling via appRequest("buyer", "dashboard", {id, transaction_id})
+ * Returns: { status: "success", data: [{ transaction_id, flow: { on_search: [...], on_select: [...], ... } }] }
+ */
+router.get("/buyer/dashboard", asyncHandler(async (req, res) => {
+    res.header("Access-Control-Allow-Origin", "*");
+    res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
+
+    const { id: bppId, transaction_id } = req.query;
+
+    centralLogger.info(`[GET /buyer/dashboard] Called with:`, { bppId, transaction_id });
+
+    try {
+        if (!transaction_id) {
+            centralLogger.warn(`[GET /buyer/dashboard] Missing transaction_id`);
+            return res.status(400).json({
+                status: "error",
+                message: "Missing transaction_id parameter",
+                data: []
+            });
+        }
+
+        centralLogger.debug(`[GET /buyer/dashboard] Fetching flow for transaction: ${transaction_id}`);
+
+        // Query the transaction from database
+        const transaction = await TransactionRepository.findById(transaction_id);
+
+        if (!transaction) {
+            centralLogger.warn(`[GET /buyer/dashboard] Transaction not found: ${transaction_id}`);
+            return res.status(200).json({
+                status: "success",
+                message: "Transaction not found",
+                data: []
+            });
+        }
+
+        // Build flow object from stored transaction metadata and data
+        // Initialize with empty arrays for each callback type
+        const metadata = transaction.metadata || {};
+        const flow = {
+            // Callbacks sent by our BPP - store actual response data, not just flags
+            on_search: metadata.on_search_response ? [metadata.on_search_response] : [],
+            on_select: metadata.on_select_response ? [metadata.on_select_response] : [],
+            on_init: metadata.on_init_response ? [metadata.on_init_response] : [],
+            on_confirm: metadata.on_confirm_response ? [metadata.on_confirm_response] : [],
+            on_update: metadata.on_update || [],
+            on_status: metadata.on_status || [],
+            on_cancel: metadata.on_cancel || [],
+            on_issue: metadata.on_issue || [],
+            on_issue_status: metadata.on_issue_status || [],
+            error: metadata.errors || [],
+            // Store form submission results
+            Form01: metadata.Form01 || {},
+            Form02: metadata.Form02 || {},
+            Form06: metadata.Form06 || {},
+            Form07: metadata.Form07 || {}
+        };
+
+        // Enhance with submission and application data if available
+        if (transaction.submission_id) {
+            try {
+                const submission = await SubmissionRepository.findById(transaction.submission_id);
+                if (submission) {
+                    flow.submission = submission;
+                    flow.Form01 = {
+                        status: submission.status || "PENDING",
+                        submission_id: submission.submission_id,
+                        data: submission.form_data
+                    };
+                }
+            } catch (err) {
+                centralLogger.warn(`[GET /buyer/dashboard] Failed to fetch submission: ${err.message}`);
+            }
+        }
+
+        if (transaction.application_code) {
+            try {
+                const application = await ApplicationRepository.findByCode(transaction.application_code);
+                if (application) {
+                    flow.application = application;
+                    flow.Form02 = {
+                        status: application.status || "PENDING",
+                        application_code: application.application_code
+                    };
+                }
+            } catch (err) {
+                centralLogger.warn(`[GET /buyer/dashboard] Failed to fetch application: ${err.message}`);
+            }
+        }
+
+        // Return in Pramaan expected format
+        const responseData = {
+            transaction_id: transaction.transaction_id,
+            submission_id: transaction.submission_id,
+            application_code: transaction.application_code,
+            current_stage: transaction.current_stage,
+            status: transaction.status,
+            bpp_id: BPP_ID,
+            flow: flow,
+            metadata: metadata
+        };
+
+        centralLogger.info(`[GET /buyer/dashboard] ✅ Returning flow with callbacks:`, {
+            transaction_id,
+            on_search_count: flow.on_search.length,
+            on_select_count: flow.on_select.length,
+            on_confirm_count: flow.on_confirm.length
+        });
+
+        return res.status(200).json({
+            status: "success",
+            message: "Transaction flow retrieved successfully",
+            data: [responseData]
+        });
+    } catch (err) {
+        centralLogger.error(`[GET /buyer/dashboard] Error:`, {
+            message: err.message,
+            transaction_id,
+            stack: err.stack
+        });
+
+        return res.status(500).json({
+            status: "error",
+            message: err.message || "Failed to retrieve dashboard data",
+            data: []
+        });
+    }
+}));
+
+/**
+ * OPTIONS /buyer/dashboard - Handle CORS preflight requests
+ */
+router.options("/buyer/dashboard", (req, res) => {
+    res.header("Access-Control-Allow-Origin", "*");
+    res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    res.sendStatus(200);
+});
 
 module.exports = router;

@@ -111,6 +111,24 @@ class TransactionRepository {
       where: { transaction_id: transactionId }
     });
   }
+
+  /**
+   * Update metadata for storing ONDC callback data
+   */
+  static async updateMetadata(transactionId, metadataUpdate) {
+    const transaction = await Transaction.findByPk(transactionId);
+    if (!transaction) {
+      throw new Error(`Transaction ${transactionId} not found`);
+    }
+
+    const currentMetadata = transaction.metadata || {};
+    const updatedMetadata = { ...currentMetadata, ...metadataUpdate };
+
+    return await Transaction.update(
+      { metadata: updatedMetadata },
+      { where: { transaction_id: transactionId }, returning: true }
+    );
+  }
 }
 
 module.exports = TransactionRepository;

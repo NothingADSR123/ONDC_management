@@ -57,6 +57,10 @@ scripts/migrate-to-sequelize.js
 # ============================================================================
 # FORM INTEGRATION DOCUMENTATION (Development Working Notes)
 # ============================================================================
+FIXES_COMPLETE_READY_TO_TEST.md
+IMPLEMENTATION_VERIFICATION_CHECKLIST.md
+some.tsx
+test-on-search-validation.js
 FORM_INTEGRATION_FIXES.md
 IMPLEMENTATION_STATUS.md
 KYC_FLOW_GUIDE.md

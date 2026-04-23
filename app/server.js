@@ -142,7 +142,15 @@ const initializeServer = (port) => {
         res.setHeader('Access-Control-Allow-Origin', '*');
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, DELETE');
         res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-        res.setHeader('Content-Security-Policy', 'frame-ancestors *');
+        res.setHeader('X-Frame-Options', 'ALLOWALL');
+        
+        // Re-apply headers just before sending to survive ngrok stripping
+        const originalEnd = res.end;
+        res.end = function(...args) {
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('X-Frame-Options', 'ALLOWALL');
+          return originalEnd.apply(res, args);
+        };
       }
       next();
     });
@@ -175,7 +183,7 @@ const initializeServer = (port) => {
       res.header("Access-Control-Allow-Origin", "*");
       res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
       res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
-      res.header("Content-Security-Policy", "frame-ancestors *");
+      res.header("X-Frame-Options", "ALLOWALL");
       res.status(200).end();
     });
 
@@ -185,13 +193,10 @@ const initializeServer = (port) => {
       res.header("Access-Control-Allow-Origin", "*");
       res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
       res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
-      res.header("Content-Security-Policy", "frame-ancestors *");
+      res.header("X-Frame-Options", "ALLOWALL");
       
       const formName = req.params.formName;
-      const path = require('path');
-      // Prevent path traversal attacks by using basename
-      const safeName = path.basename(formName);
-      const formPath = path.join(__dirname, '../public/forms', safeName);
+      const formPath = require('path').join(__dirname, '../public/forms', formName);
       res.sendFile(formPath, (err) => {
         if (err) {
           centralLogger.error(`Form not found: ${formName}`, err);
@@ -203,6 +208,150 @@ const initializeServer = (port) => {
     // Root redirect to index
     server.get('/', (req, res) => {
       res.redirect('/forms/index.html');
+    });
+
+    /**
+     * GET /buyer/dashboard
+     * Direct endpoint for Pramaan test frontend polling
+     * Called via appRequest("buyer", "dashboard", {id, transaction_id})
+     */
+    server.get('/buyer/dashboard', async (req, res) => {
+      res.header("Access-Control-Allow-Origin", "*");
+      res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
+
+      const { id: bppId, transaction_id } = req.query;
+
+      centralLogger.info(`[GET /buyer/dashboard ROOT] Called with:`, { bppId, transaction_id });
+
+      try {
+        if (!transaction_id) {
+          centralLogger.warn(`[GET /buyer/dashboard ROOT] Missing transaction_id`);
+          return res.status(400).json({
+            status: "error",
+            message: "Missing transaction_id parameter",
+            data: []
+          });
+        }
+
+        centralLogger.debug(`[GET /buyer/dashboard ROOT] Fetching flow for transaction: ${transaction_id}`);
+
+        // Import repositories
+        const TransactionRepository = require("../repository/TransactionRepository");
+        const SubmissionRepository = require("../repository/SubmissionRepository");
+        const ApplicationRepository = require("../repository/ApplicationRepository");
+
+        // Query the transaction from database
+        const transaction = await TransactionRepository.findById(transaction_id);
+
+        if (!transaction) {
+          centralLogger.warn(`[GET /buyer/dashboard ROOT] Transaction not found: ${transaction_id}`);
+          return res.status(200).json({
+            status: "success",
+            message: "Transaction not found",
+            data: []
+          });
+        }
+
+        // Build flow object from stored transaction metadata
+        const metadata = transaction.metadata || {};
+        const flow = {
+            // Return actual callback responses
+            on_search: metadata.on_search_response ? [metadata.on_search_response] : [],
+            on_select: metadata.on_select_response ? [metadata.on_select_response] : [],
+            on_init: metadata.on_init_response ? [metadata.on_init_response] : [],
+            on_confirm: metadata.on_confirm_response ? [metadata.on_confirm_response] : [],
+            on_update: metadata.on_update || [],
+            on_status: metadata.on_status || [],
+            on_cancel: metadata.on_cancel || [],
+            on_issue: metadata.on_issue || [],
+            on_issue_status: metadata.on_issue_status || [],
+            error: metadata.errors || [],
+            Form01: metadata.Form01 || {},
+            Form02: metadata.Form02 || {},
+            Form06: metadata.Form06 || {},
+            Form07: metadata.Form07 || {}
+        };
+
+        // Enhance with submission data if available
+        if (transaction.submission_id) {
+            try {
+                const submission = await SubmissionRepository.findById(transaction.submission_id);
+                if (submission) {
+                    flow.submission = submission;
+                    flow.Form01 = {
+                        status: submission.status || "PENDING",
+                        submission_id: submission.submission_id,
+                        data: submission.form_data
+                    };
+                }
+            } catch (err) {
+                centralLogger.warn(`[GET /buyer/dashboard ROOT] Failed to fetch submission: ${err.message}`);
+            }
+        }
+
+        // Enhance with application data if available
+        if (transaction.application_code) {
+            try {
+                const application = await ApplicationRepository.findByCode(transaction.application_code);
+                if (application) {
+                    flow.application = application;
+                    flow.Form02 = {
+                        status: application.status || "PENDING",
+                        application_code: application.application_code
+                    };
+                }
+            } catch (err) {
+                centralLogger.warn(`[GET /buyer/dashboard ROOT] Failed to fetch application: ${err.message}`);
+            }
+        }
+
+        // Return in Pramaan expected format
+        const responseData = {
+            transaction_id: transaction.transaction_id,
+            submission_id: transaction.submission_id,
+            application_code: transaction.application_code,
+            current_stage: transaction.current_stage,
+            status: transaction.status,
+            bpp_id: process.env.BPP_ID,
+            flow: flow,
+            metadata: metadata
+        };
+
+        centralLogger.info(`[GET /buyer/dashboard ROOT] ✅ Returning flow with:`, {
+            transaction_id,
+            on_search_count: flow.on_search.length,
+            on_select_count: flow.on_select.length
+        });
+
+        return res.status(200).json({
+            status: "success",
+            message: "Transaction flow retrieved successfully",
+            data: [responseData]
+        });
+      } catch (err) {
+        centralLogger.error(`[GET /buyer/dashboard ROOT] Error:`, {
+            message: err.message,
+            transaction_id,
+            stack: err.stack
+        });
+
+        return res.status(500).json({
+            status: "error",
+            message: err.message || "Failed to retrieve dashboard data",
+            data: []
+        });
+      }
+    });
+
+    /**
+     * OPTIONS /buyer/dashboard - Handle CORS preflight
+     */
+    server.options('/buyer/dashboard', (req, res) => {
+        res.header("Access-Control-Allow-Origin", "*");
+        res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+        res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
+        res.sendStatus(200);
     });
 
     // server.use("/ondc", ondcRoutes);

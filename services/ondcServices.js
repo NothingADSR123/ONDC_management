@@ -44,7 +44,7 @@ class OndcServices {
         context: {
           domain: "ONDC:FIS12",
           action: "on_search",
-          version: "2.0.3",
+          version: "2.0.2",
           transaction_id,
           message_id,
           bap_id,
@@ -58,19 +58,114 @@ class OndcServices {
             providers: [
               {
                 id: "FATAKPAY_PROV_1",
-                descriptor: { name: "FatakPay" },
+                descriptor: {
+                  images: [
+                    {
+                      url: "https://fatakpay.com/images/logo.png",
+                      size_type: "sm"
+                    }
+                  ],
+                  name: "FatakPay",
+                  short_desc: "FatakPay Financial Services",
+                  long_desc: "FatakPay Financial Services Pvt. Ltd., India."
+                },
+                categories: [
+                  { id: "100001", descriptor: { code: "LOAN", name: "Loan" } },
+                  { id: "101123", parent_category_id: "100001", descriptor: { code: "PERSONAL_LOAN", name: "Personal Loan" } },
+                  { id: "101124", parent_category_id: "101123", descriptor: { code: "BUREAU_LOAN", name: "Bureau Loan" } },
+                  { id: "101125", parent_category_id: "101123", descriptor: { code: "AA_PERSONAL_LOAN", name: "Account Aggregator Loan" } }
+                ],
+                tags: [
+                  {
+                    descriptor: { code: "CONTACT_INFO", name: "Contact Info" },
+                    list: [
+                      { descriptor: { code: "GRO_NAME", name: "Gro name" }, value: "FatakPay Grievance Officer" },
+                      { descriptor: { code: "GRO_EMAIL", name: "Gro email" }, value: "grievance@fatakpay.com" },
+                      { descriptor: { code: "GRO_CONTACT_NUMBER", name: "Gro contact number" }, value: "1800-XXX-XXXX" },
+                      { descriptor: { code: "GRO_DESIGNATION", name: "Gro Designation" }, value: "Nodal Grievance Redressal Officer" },
+                      { descriptor: { code: "GRO_ADDRESS", name: "Gro Address" }, value: "FatakPay Office, Mumbai, India" },
+                      { descriptor: { code: "CUSTOMER_SUPPORT_LINK", name: "Customer support link" }, value: "https://fatakpay.com/support" },
+                      { descriptor: { code: "CUSTOMER_SUPPORT_CONTACT_NUMBER", name: "Customer support contact number" }, value: "1800-XXX-XXXX" },
+                      { descriptor: { code: "CUSTOMER_SUPPORT_EMAIL", name: "Customer support email" }, value: "support@fatakpay.com" }
+                    ]
+                  },
+                  {
+                    descriptor: { code: "LSP_INFO", name: "Lsp Info" },
+                    list: [
+                      { descriptor: { code: "LSP_NAME", name: "Lsp name" }, value: "FatakPay_LSP" },
+                      { descriptor: { code: "LSP_EMAIL", name: "Lsp email" }, value: "lsp@fatakpay.com" },
+                      { descriptor: { code: "LSP_CONTACT_NUMBER", name: "Lsp contact number" }, value: "1800-XXX-XXXX" },
+                      { descriptor: { code: "LSP_ADDRESS", name: "Lsp Address" }, value: "FatakPay Office, Mumbai, India" }
+                    ]
+                  }
+                ],
                 items: [
                   {
                     id: "ITEM_PERSONAL_LOAN_001",
                     descriptor: { code: "PERSONAL_LOAN", name: "Personal Loan" },
+                    category_ids: ["101123", "101124"],
+                    tags: [
+                      {
+                        descriptor: {
+                          code: "GENERAL_INFO",
+                          name: "General Information"
+                        },
+                        display: true,
+                        list: [
+                          { descriptor: { code: "MIN_INTEREST_RATE", name: "Minimum Interest Rate" }, value: "9%" },
+                          { descriptor: { code: "MAX_INTEREST_RATE", name: "Maximum Interest Rate" }, value: "24%" },
+                          { descriptor: { code: "MIN_TENURE", name: "Minimum Tenure" }, value: "3 months" },
+                          { descriptor: { code: "MAX_TENURE", name: "Maximum Tenure" }, value: "36 months" },
+                          { descriptor: { code: "MIN_LOAN_AMOUNT", name: "Minimum Loan Amount" }, value: "10000" },
+                          { descriptor: { code: "MAX_LOAN_AMOUNT", name: "Maximum Loan Amount" }, value: "500000" }
+                        ]
+                      }
+                    ],
+                    matched: true,
+                    recommended: true,
                     xinput: {
+                      head: {
+                        descriptor: { name: "Customer Information" },
+                        index: { min: 0, cur: 0, max: 0 },
+                        headings: ["PERSONAL_INFORMATION"]
+                      },
                       form: {
-                        id: "lead_form",
+                        id: "F01",
                         mime_type: "text/html",
-                        url: `${process.env.BPP_URI}/forms/personal-loan?transaction_id=${transaction_id}&v=${Date.now()}`
+                        url: `${process.env.BPP_URI}/forms/personal-loan?transaction_id=${transaction_id}&v=${Date.now()}`,
+                        resubmit: false,
+                        multiple_sumbissions: false
                       },
                       required: true
                     }
+                  }
+                ],
+                payments: [
+                  {
+                    collected_by: "BPP",
+                    tags: [
+                      {
+                        descriptor: { code: "BUYER_FINDER_FEES" },
+                        display: false,
+                        list: [
+                          { descriptor: { code: "BUYER_FINDER_FEES_TYPE" }, value: "percent-annualized" },
+                          { descriptor: { code: "BUYER_FINDER_FEES_PERCENTAGE" }, value: "1" }
+                        ]
+                      },
+                      {
+                        descriptor: { code: "SETTLEMENT_TERMS" },
+                        display: false,
+                        list: [
+                          { descriptor: { code: "SETTLEMENT_WINDOW" }, value: "PT60M" },
+                          { descriptor: { code: "SETTLEMENT_BASIS" }, value: "INVOICE_RECEIPT" },
+                          { descriptor: { code: "DELAY_INTEREST" }, value: "2.5" },
+                          { descriptor: { code: "MANDATORY_ARBITRATION" }, value: "true" },
+                          { descriptor: { code: "COURT_JURISDICTION" }, value: "Mumbai" },
+                          { descriptor: { code: "STATIC_TERMS" }, value: "https://bap.credit.becknprotocol.io/personal-banking/loans/personal-loan" },
+                          { descriptor: { code: "OFFLINE_CONTRACT" }, value: "true" }
+                        ]
+                      }
+                    ]
                   }
                 ]
               }
@@ -115,7 +210,7 @@ class OndcServices {
       }
 
       // Process based on form type
-      if (formId === "lead_form") {
+      if (formId === "lead_form" || formId === "F01" || formId === "FO1") {
         return await this._processLeadForm(
           transactionId,
           submission_id,

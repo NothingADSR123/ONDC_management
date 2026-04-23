@@ -30,7 +30,7 @@ module.exports = {
     uniqueKeyId: process.env.ONDC_UNIQUE_KEY_ID,
     signingPrivateKeyB64: process.env.ONDC_SIGNING_PRIVATE_KEY_BASE64,
     defaultTTL: process.env.ONDC_DEFAULT_TTL || 'PT30M',
-    protocolVersion: '2.0.3',
+    protocolVersion: '2.0.2',
     domain: 'ONDC:FIS12',
   },
 
