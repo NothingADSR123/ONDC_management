@@ -745,9 +745,9 @@ class OndcServices {
   async _handleSelectAcceptOfferRequest(context, formResponse, transaction, submissionId, applicationCode, submission) {
       centralLogger.info(`[ONDC Service /select_3] Accepting Offer & Delivering F03 (KYC) for transaction: ${transaction.transaction_id}`);
       
-      const offer = await OfferRepository.findByCode(applicationCode);
-      const offerAmount = offer ? offer.offer_amount : 100000;
-      const tenureMonths = offer ? offer.tenure_months : 12;
+      const offer = await OfferRepository.findByApplicationCode(applicationCode);
+      const offerAmount = offer ? (offer.loan_amount || offer.offer_amount) : 100000;
+      const tenureMonths = offer ? (offer.tenure || offer.tenure_months) : 12;
       const interestRate = offer ? offer.interest_rate : 12.0;
 
       // Update stage to KYC_OFFERED
@@ -818,7 +818,7 @@ class OndcServices {
         const bankDetails = await BankDetailsRepository.findByCode(
           transaction.application_code
         );
-        const offer = await OfferRepository.findByCode(
+        const offer = await OfferRepository.findByApplicationCode(
           transaction.application_code
         );
 
