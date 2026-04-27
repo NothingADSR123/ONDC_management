@@ -871,25 +871,114 @@ router.post("/forms/kyc", upload.none(), asyncHandler(async (req, res) => {
             ttl: "PT10M"
         };
         
+        const OfferRepository = require("../repository/OfferRepository");
+        const transaction = await TransactionRepository.findById(transaction_id);
+        const offer = transaction && transaction.application_code ? await OfferRepository.findByApplicationCode(transaction.application_code) : null;
+        
+        let offerAmt = 100000;
+        let intRate = 12;
+        let tenureMonths = 12;
+        
+        if (offer) {
+            offerAmt = offer.loan_amount || offer.offer_amount || 100000;
+            intRate = offer.interest_rate || 12;
+            tenureMonths = offer.tenure || offer.tenure_months || 12;
+        }
+        
+        const monthlyRate = parseFloat(intRate) / 12 / 100;
+        const principal = parseFloat(offerAmt);
+        const n = parseInt(tenureMonths);
+        const emi = monthlyRate > 0 ? Math.round(principal * monthlyRate * Math.pow(1 + monthlyRate, n) / (Math.pow(1 + monthlyRate, n) - 1)) : Math.round(principal / n);
+        const totalInterest = (emi * n) - principal;
+        const processingFee = Math.round(principal * 0.02); // 2%
+        const netDisbursed = principal - processingFee;
+        const totalPayable = emi * n;
+        
         const onStatusPayload = {
             order: {
                 provider: {
-                    id: "PROVIDER_ID" // Must match what was sent in on_search
+                    id: "FATAKPAY_PROV_1",
+                    descriptor: {
+                        images: [{ url: "https://fatakpay.com/images/logo.png", size_type: "sm" }],
+                        name: "FatakPay",
+                        short_desc: "FatakPay Financial Services",
+                        long_desc: "FatakPay Financial Services Pvt. Ltd., India."
+                    },
+                    tags: [
+                        {
+                            descriptor: { code: "CONTACT_INFO", name: "Contact Info" },
+                            list: [
+                                { descriptor: { code: "GRO_NAME", name: "Gro name" }, value: "FatakPay Grievance Officer" },
+                                { descriptor: { code: "GRO_EMAIL", name: "Gro email" }, value: "grievance@fatakpay.com" },
+                                { descriptor: { code: "GRO_CONTACT_NUMBER", name: "Gro contact number" }, value: "1800-XXX-XXXX" },
+                                { descriptor: { code: "GRO_DESIGNATION", name: "Gro Designation" }, value: "Nodal Grievance Redressal Officer" },
+                                { descriptor: { code: "GRO_ADDRESS", name: "Gro Address" }, value: "FatakPay Office, Mumbai, India" },
+                                { descriptor: { code: "CUSTOMER_SUPPORT_LINK", name: "Customer support link" }, value: "https://fatakpay.com/support" },
+                                { descriptor: { code: "CUSTOMER_SUPPORT_CONTACT_NUMBER", name: "Customer support contact number" }, value: "1800-XXX-XXXX" },
+                                { descriptor: { code: "CUSTOMER_SUPPORT_EMAIL", name: "Customer support email" }, value: "support@fatakpay.com" }
+                            ]
+                        },
+                        {
+                            descriptor: { code: "LSP_INFO", name: "Lsp Info" },
+                            list: [
+                                { descriptor: { code: "LSP_NAME", name: "Lsp name" }, value: "FatakPay_LSP" },
+                                { descriptor: { code: "LSP_EMAIL", name: "Lsp email" }, value: "lsp@fatakpay.com" },
+                                { descriptor: { code: "LSP_CONTACT_NUMBER", name: "Lsp contact number" }, value: "1800-XXX-XXXX" },
+                                { descriptor: { code: "LSP_ADDRESS", name: "Lsp Address" }, value: "FatakPay Office, Mumbai, India" }
+                            ]
+                        }
+                    ]
                 },
                 items: [
                     {
-                        id: "ITEM_PERSONAL_LOAN_001", // Must match the original item ID
+                        id: "ITEM_ID_PERSONAL_LOAN_2",
+                        descriptor: { code: "PERSONAL_LOAN", name: "Personal Loan" },
+                        price: { currency: "INR", value: totalPayable.toString() },
+                        tags: [{
+                            descriptor: { code: "LOAN_INFO", name: "Loan Information" },
+                            display: true,
+                            list: [
+                                { descriptor: { code: "INTEREST_RATE", name: "Interest Rate", short_desc: "Loans starting from 12% (p.a)" }, value: `${intRate}%` },
+                                { descriptor: { code: "TERM", name: "Loan Term", short_desc: `Loans Duration ${tenureMonths} months` }, value: `${tenureMonths} months` },
+                                { descriptor: { code: "INTEREST_RATE_TYPE", name: "Interest rate type", short_desc: "Fixed Interest type" }, value: "FIXED" },
+                                { descriptor: { code: "APPLICATION_FEE", name: "Application Fees", short_desc: "Application Fees" }, value: "0 INR" },
+                                { descriptor: { code: "FORECLOSURE_FEE", name: "Foreclosure Penalty", short_desc: "Loan Foreclosure Penalty" }, value: "0.5%" },
+                                { descriptor: { code: "INTEREST_RATE_CONVERSION_CHARGE", name: "interest rate conversion charges", short_desc: "Interest rate conversion charges" }, value: "0 INR" },
+                                { descriptor: { code: "DELAY_PENALTY_FEE", name: "Delayed payments penalty", short_desc: "Delayed payments penalty" }, value: "2%" },
+                                { descriptor: { code: "OTHER_PENALTY_FEE", name: "Other Penal Charges", short_desc: "Other Penal Charges" }, value: "0%" },
+                                { descriptor: { code: "ANNUAL_PERCENTAGE_RATE", name: "Annual Percentage Rate", short_desc: "Effective annualized interest rate in percentage computed on net disbursed amount using IRR approach and reducing balance method" }, value: `${intRate}%` },
+                                { descriptor: { code: "REPAYMENT_FREQUENCY", name: "Repayment Frequency", short_desc: "Repayment Frequency by borrower" }, value: "MONTHLY" },
+                                { descriptor: { code: "NUMBER_OF_INSTALLMENTS_OF_REPAYMENT", name: "Number of installments of repayment", short_desc: "Number of installments borrower has to make to payback the loan" }, value: tenureMonths.toString() },
+                                { descriptor: { code: "TNC_LINK", name: "Terms & Conditions", short_desc: "Terms and Conditions" }, value: "https://fatakpay.com/terms" },
+                                { descriptor: { code: "COOL_OFF_PERIOD", name: "cool off period", short_desc: "Cooling off/look-up period during which borrower shall not be charged any penalty" }, value: "P30D" },
+                                { descriptor: { code: "INSTALLMENT_AMOUNT", name: "Installment amount", short_desc: "Each installment amount of repayment" }, value: emi.toString() },
+                                { descriptor: { code: "KFS_LINK", name: "Key Facts Statement Link", short_desc: "A link provided by the BPP points to a Key Fact Statement (KFS) document related to a loan." }, value: "https://fatakpay.com/kfs" }
+                            ]
+                        }],
                         xinput: {
-                            form: {
-                                id: "FO3" // Standardized form ID for KYC
-                            },
                             form_response: {
-                                status: "SUCCESS",
+                                status: "APPROVED",
                                 submission_id: new_submission_id
                             }
                         }
                     }
-                ]
+                ],
+                quote: {
+                    id: (transaction && transaction.application_code) || `QUOTE_${randomUUID()}`,
+                    price: { currency: "INR", value: totalPayable.toString() },
+                    breakup: [
+                        { title: "PRINCIPAL", price: { currency: "INR", value: principal.toString() } },
+                        { title: "INTEREST", price: { currency: "INR", value: totalInterest.toString() } },
+                        { title: "PROCESSING_FEE", price: { currency: "INR", value: processingFee.toString() } },
+                        { title: "OTHER_UPFRONT_CHARGES", price: { currency: "INR", value: "0" } },
+                        { title: "INSURANCE_CHARGES", price: { currency: "INR", value: "0" } },
+                        { title: "NET_DISBURSED_AMOUNT", price: { currency: "INR", value: netDisbursed.toString() } },
+                        { title: "OTHER_CHARGES", price: { currency: "INR", value: "0" } },
+                        { title: "STAMP_DUTY", price: { currency: "INR", value: "0" } },
+                        { title: "TOTAL_PAYABLE", price: { currency: "INR", value: totalPayable.toString() } }
+                    ],
+                    ttl: "PT15D"
+                }
             }
         };
 
