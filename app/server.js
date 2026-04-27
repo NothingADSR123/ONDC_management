@@ -6,7 +6,7 @@ dotEnv.config();
 // const publicRoutes = require("../routes/public");
 // const ondcRoutes = require("../routes/ondc");
 const pramaanBppRoutes = require("../routes/pramaan_bpp");
-const pramaanBppTestRoutes = require("../routes/pramaan_bpp_test");
+// const pramaanBppTestRoutes = require("../routes/pramaan_bpp_test");
 var morgan = require('morgan')
 const centralLogger = require('../config/logs-config');
 const { connectDB } = require("../repository/pgConnection");
@@ -357,7 +357,7 @@ const initializeServer = (port) => {
     // server.use("/ondc", ondcRoutes);
     server.use("/ondc", pramaanBppRoutes);
     server.use("/ondc/ondc", pramaanBppRoutes);
-    server.use("/ondc-test", pramaanBppTestRoutes);  // Test routes with mock Fatakpay
+    // server.use("/ondc-test", pramaanBppTestRoutes);  // Test routes with mock Fatakpay
 
     // Error handling middleware (must be last)
     server.use(globalErrorHandler);

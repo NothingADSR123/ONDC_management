@@ -12,7 +12,7 @@ module.exports = (sequelize) => {
       allowNull: false,
       index: true
     },
-    offer_amount: {
+    loan_amount: {
       type: DataTypes.DECIMAL(12, 2),
       allowNull: false
     },
@@ -20,15 +20,12 @@ module.exports = (sequelize) => {
       type: DataTypes.DECIMAL(5, 2),
       allowNull: false
     },
-    tenure_months: {
+    tenure: {
       type: DataTypes.INTEGER,
       allowNull: false
     },
-    processing_fee: {
-      type: DataTypes.DECIMAL(12, 2),
-      defaultValue: 0
-    },
     emi_amount: DataTypes.DECIMAL(12, 2),
+    offer_data: DataTypes.JSONB,
     total_payable: DataTypes.DECIMAL(12, 2),
     accepted: {
       type: DataTypes.BOOLEAN,

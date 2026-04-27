@@ -80,6 +80,7 @@ class FatakPayService {
     /** 2. Dedupe Check [cite: 112, 115] */
     async dedupeCheck(mobile, pan) {
         try {
+            if (!this.token) await this.generateToken();
             centralLogger.info(`[FatakPay] 🔍 Dedupe Check - mobile: ${mobile}, pan: ${pan}`);
             const response = await axios.get(`${this.baseUrl}/user/api/dedupe-check`, {
                 params: { mobile, pan },
@@ -107,6 +108,7 @@ class FatakPayService {
     /** 3. Lead Punch [cite: 165, 169] */
     async leadPunch(userData) {
         try {
+            if (!this.token) await this.generateToken();
             centralLogger.info("[FatakPay] 📤 Lead Punch - data keys:", Object.keys(userData).join(", "));
             
             const params = new URLSearchParams(userData); // [cite: 170]
@@ -140,6 +142,7 @@ class FatakPayService {
 
     /** 4. Eligibility Check [cite: 255, 258] */
     async checkEligibility(applicationId) {
+        if (!this.token) await this.generateToken();
         const params = new URLSearchParams({ application_id: applicationId });
         const response = await axios.post(`${this.baseUrl}/loan-application/v1/loan-eligibility`, params, {
             headers: this.getHeaders(true),
@@ -150,6 +153,7 @@ class FatakPayService {
 
     /** 5. KYC Digilocker URL [cite: 302, 305] */
     async getDigilockerUrl(applicationCode, lspId = 64) {
+        if (!this.token) await this.generateToken();
         const response = await axios.get(`${this.baseUrl}/external-api/v1/get-digilocker-url/`, {
             params: { application_code: applicationCode, lsp_id: lspId },
             headers: this.getHeaders(),
@@ -160,6 +164,7 @@ class FatakPayService {
 
     /** 8. Proposed Loan API [cite: 397, 400] */
     async getProposedLoan(applicationCode) {
+        if (!this.token) await this.generateToken();
         const params = new URLSearchParams({ application: applicationCode });
         const response = await axios.post(`${this.baseUrl}/loan-application/v1/proposed-loan-api`, params, {
             headers: this.getHeaders(true),
@@ -170,6 +175,7 @@ class FatakPayService {
 
     /** 9. Loan Application API (Consents) [cite: 500, 503] */
     async submitLoanApplication(data) {
+        if (!this.token) await this.generateToken();
         const params = new URLSearchParams(data);
         const response = await axios.post(`${this.baseUrl}/loan-application/v1/loan-api`, params, {
             headers: this.getHeaders(true),
@@ -180,6 +186,7 @@ class FatakPayService {
 
     /** 12. Save Additional Details [cite: 882, 885] */
     async saveAdditionalDetails(details) {
+        if (!this.token) await this.generateToken();
         const response = await axios.post(`${this.baseUrl}/loan-application/v1/save-additional-details`, details, {
             headers: { 'Authorization': `Token ${this.token}`, 'Content-Type': 'application/json' },
             timeout: 30000
@@ -189,6 +196,7 @@ class FatakPayService {
 
     /** 13. E-Nach API [cite: 941, 944] */
     async initializeEMandate(mandateData) {
+        if (!this.token) await this.generateToken();
         const params = new URLSearchParams(mandateData);
         const response = await axios.post(`${this.baseUrl}/payment-authorizations/v1/emandate`, params, {
             headers: this.getHeaders(true),
@@ -199,6 +207,7 @@ class FatakPayService {
 
     /** 15. IFSC Code API [cite: 1045, 1049] */
     async verifyIFSC(ifsc) {
+        if (!this.token) await this.generateToken();
         const response = await axios.post(`${this.baseUrl}/external-api/v1/verify-ifsc-code?ifsc_code=${ifsc}`, {}, {
             headers: this.getHeaders(),
             timeout: 30000
@@ -208,6 +217,7 @@ class FatakPayService {
 
     /** 18. Aadhar E-sign Link [cite: 1254, 1257] */
     async generateEsignLink(applicationCode, callbackUrl) {
+        if (!this.token) await this.generateToken();
         const response = await axios.post(`${this.baseUrl}/external-api/v1/generate-esign-api-link`, {
             application_code: applicationCode,
             insurance_otp_in: "False",
@@ -218,6 +228,7 @@ class FatakPayService {
 
     /** 22. User Disburse API [cite: 1329, 1332] */
     async triggerDisbursement(applicationCode) {
+        if (!this.token) await this.generateToken();
         const params = new URLSearchParams({ 
             application_code: applicationCode, 
             consent_for_direct_disbursed: "True" 
@@ -231,6 +242,7 @@ class FatakPayService {
 
     /** 23. Application Status API [cite: 1357, 1361] */
     async getApplicationStatus(applicationId) {
+        if (!this.token) await this.generateToken();
         const response = await axios.get(`${this.baseUrl}/loan-application/v1/get-application-status`, {
             params: { application_id: applicationId },
             headers: this.getHeaders(),
