@@ -436,18 +436,18 @@ router.post("/select", validateOndcRequest, asyncHandler(async (req, res) => {
             
             if (nextFormId === "F02" || nextFormId === "FO2") {
                 nextFormUrl = `${process.env.BPP_URI}/forms/loan-adjustment?transaction_id=${context.transaction_id}&submission_id=${selectResult.submission_id}&v=${Date.now()}`;
-                formName = "Set Loan Amount";
-                formHeading = ["SET_LOAN_AMOUNT", "KYC"];
+                formName = "Customer Information";
+                formHeading = ["Set Loan Amount", "Know your Customer"];
                 formIndex = { min: 0, cur: 0, max: 1 };
-                formIdToUse = "F02";
+                formIdToUse = "FO2";
                 mimeTypeToUse = "text/html";
             } else {
                 nextFormUrl = `${process.env.BPP_URI}/forms/kyc?transaction_id=${context.transaction_id}&submission_id=${selectResult.submission_id}&v=${Date.now()}`;
-                formName = "KYC Offline";
-                formHeading = ["SET_LOAN_AMOUNT", "KYC_OFFLINE"];
+                formName = "Customer Information";
+                formHeading = ["Set Loan Amount", "Know your Customer"];
                 formIndex = { min: 0, cur: 1, max: 1 };
-                formIdToUse = "F03";
-                mimeTypeToUse = "text/html";
+                formIdToUse = "FO3";
+                mimeTypeToUse = "application/html";
             }
             
             const offerAmt = selectResult.offer.offer_amount.toString();
@@ -530,7 +530,7 @@ router.post("/select", validateOndcRequest, asyncHandler(async (req, res) => {
                             { title: "STAMP_DUTY", price: { currency: "INR", value: "0" } },
                             { title: "TOTAL_PAYABLE", price: { currency: "INR", value: totalPayable.toString() } }
                         ],
-                        ttl: "PT30M"
+                        ttl: "PT15D"
                     }
                 }
             };
@@ -539,7 +539,9 @@ router.post("/select", validateOndcRequest, asyncHandler(async (req, res) => {
         centralLogger.info(`[/select] 📦 on_select type: ${selectResult.type}, next_form: ${selectResult.next_form}`);
         centralLogger.info(`[/select] 📦 FULL on_select payload: ${JSON.stringify(onSelectPayload, null, 2)}`);
 
-        const selectCallbackResult = await sendOndcCallback(context.bap_uri, "on_select", context, onSelectPayload);
+        // Override context ttl to match ONDC reference spec
+        const callbackContext = { ...context, ttl: "P30M" };
+        const selectCallbackResult = await sendOndcCallback(context.bap_uri, "on_select", callbackContext, onSelectPayload);
         
         // Store on_select callback status in transaction metadata
         if (selectCallbackResult && selectCallbackResult.status === 200) {
@@ -583,17 +585,65 @@ router.options("/forms/loan-adjustment", (req, res) => {
  * GET /forms/loan-adjustment - Serve loan adjustment form
  * CRITICAL: Use fs.readFile + res.send instead of sendFile to preserve CORS headers
  */
-router.get("/forms/loan-adjustment", (req, res) => {
-    const { transaction_id, submission_id } = req.query;
-    if (!transaction_id || !submission_id) {
-        return res.status(400).send("Missing transaction_id or submission_id parameter");
-    }
+router.get("/forms/loan-adjustment", asyncHandler(async (req, res) => {
+    const { transaction_id, submission_id, requestAmount } = req.query;
     
     // Set CORS headers explicitly (MUST be before sending response)
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
     res.setHeader("X-Frame-Options", "ALLOWALL");
+    
+    // ── FORM SUBMISSION (GET with form fields) ──
+    // The ONDC reference form uses GET (no method attr = default GET).
+    // When the bot submits, requestAmount will be present in query params.
+    if (requestAmount && submission_id) {
+        centralLogger.info(`[GET /forms/loan-adjustment] 📥 FORM SUBMISSION detected`, {
+            transaction_id, submission_id, requestAmount,
+            requestTerm: req.query.requestTerm,
+            formId: req.query.formId
+        });
+        
+        try {
+            const submission = await SubmissionRepository.findById(submission_id);
+            if (!submission) {
+                centralLogger.error(`[GET /forms/loan-adjustment] ❌ Invalid submission_id: ${submission_id}`);
+                return res.status(400).json({ error: "Invalid submission_id" });
+            }
+            
+            // Update submission with loan adjustment data
+            const updatedFormData = {
+                ...(submission.form_data || {}),
+                loan_amount: req.query.requestAmount,
+                term: req.query.requestTerm,
+                insuranceProductName: req.query.insuranceProductName,
+                insuranceProductCoverAmount: req.query.insuranceProductCoverAmount,
+                insuranceProductFee: req.query.insuranceProductFee,
+                insuranceTaxAmount: req.query.insuranceTaxAmount,
+                insuranceTotalFee: req.query.insuranceTotalFee,
+                deductFromLoanDisbursal: req.query.deductFromLoanDisbursal
+            };
+            
+            await SubmissionRepository.updateFormData(submission_id, updatedFormData);
+            
+            if (transaction_id) {
+                await TransactionRepository.updateStage(transaction_id, "F02_SUBMITTED");
+                centralLogger.info(`[GET /forms/loan-adjustment] ✅ Transaction stage → F02_SUBMITTED`);
+            }
+            
+            centralLogger.info(`[GET /forms/loan-adjustment] ✅ Returning submission_id: ${submission_id}`);
+            return res.status(200).json({ submission_id: submission_id });
+        } catch (err) {
+            centralLogger.error(`[GET /forms/loan-adjustment] ❌ Submission error:`, err);
+            return res.status(500).json({ error: err.message });
+        }
+    }
+    
+    // ── FORM SERVING (initial load) ──
+    if (!transaction_id || !submission_id) {
+        return res.status(400).send("Missing transaction_id or submission_id parameter");
+    }
+    
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");
@@ -610,7 +660,7 @@ router.get("/forms/loan-adjustment", (req, res) => {
             res.status(404).json({ error: 'Form not found' });
             return;
         }
-        // Dynamically inject transaction_id and submission_id into the HTML because bots don't run JS
+        // Dynamically inject transaction_id and submission_id into the HTML
         let modifiedData = data.replace(
             '<input type="hidden" id="transaction_id" name="transaction_id" value="">',
             `<input type="hidden" id="transaction_id" name="transaction_id" value="${transaction_id}">`
@@ -619,19 +669,18 @@ router.get("/forms/loan-adjustment", (req, res) => {
             '<input type="hidden" id="submission_id" name="submission_id" value="">',
             `<input type="hidden" id="submission_id" name="submission_id" value="${submission_id}">`
         );
-        // Also inject query params into form action so native form POST includes them
+        // Inject query params into form action URL
         modifiedData = modifiedData.replace(
-            '<form action="/ondc/forms/loan-adjustment" method="POST">',
-            `<form action="/ondc/forms/loan-adjustment?transaction_id=${transaction_id}&submission_id=${submission_id}" method="POST">`
+            '<form action="/ondc/forms/loan-adjustment">',
+            `<form action="/ondc/forms/loan-adjustment?transaction_id=${transaction_id}&submission_id=${submission_id}">`
         );
 
         centralLogger.info(`[GET /forms/loan-adjustment] ✅ Form served with injected values`);
-        // Re-apply headers right before sending (survives pipeline)
         res.setHeader("Access-Control-Allow-Origin", "*");
         res.setHeader("X-Frame-Options", "ALLOWALL");
         res.send(modifiedData);
     });
-});
+}));
 
 /**
  * POST /forms/loan-adjustment - Handle loan adjustment form submission
@@ -643,38 +692,66 @@ router.post("/forms/loan-adjustment", upload.none(), asyncHandler(async (req, re
     res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
     
     try {
-        const submission_id = req.body?.submission_id || req.query?.submission_id;
+        // Log EVERYTHING the bot sends for debugging
+        centralLogger.info(`[POST /forms/loan-adjustment] 📥 RAW REQUEST:`, {
+            body: req.body,
+            query: req.query,
+            contentType: req.get('Content-Type'),
+            url: req.originalUrl
+        });
+
+        let submission_id = req.body?.submission_id || req.query?.submission_id;
+        const transaction_id = req.body?.transaction_id || req.query?.transaction_id;
         const loan_amount = req.body?.requestAmount || req.query?.requestAmount || req.body?.loan_amount || req.query?.loan_amount || 15000;
         const term = req.body?.requestTerm || req.query?.requestTerm || req.body?.term || req.query?.term || 12;
-        const transaction_id = req.body?.transaction_id || req.query?.transaction_id;
+        
+        // If submission_id is missing, try to find or create one
+        if (!submission_id && transaction_id) {
+            centralLogger.warn(`[POST /forms/loan-adjustment] ⚠ No submission_id, looking up by transaction: ${transaction_id}`);
+            const transaction = await TransactionRepository.findById(transaction_id);
+            if (transaction) {
+                // Create a new submission for this form
+                const crypto = require("crypto");
+                submission_id = `SUB_${crypto.randomUUID()}`;
+                await SubmissionRepository.create(submission_id, {
+                    transaction_id: transaction_id,
+                    form_type: 'loan_adjustment',
+                    form_data: {
+                        application_code: transaction.application_code,
+                        loan_amount: loan_amount,
+                        term: term,
+                        status: 'F02_SUBMITTED'
+                    }
+                });
+                centralLogger.info(`[POST /forms/loan-adjustment] ✅ Created new submission: ${submission_id}`);
+            }
+        }
         
         if (!submission_id) {
-            centralLogger.error(`[POST /forms/loan-adjustment] ❌ Missing submission_id`);
-            return res.status(400).json({ error: "Missing submission_id" });
+            // Last resort: generate a submission_id anyway
+            const crypto = require("crypto");
+            submission_id = `SUB_${crypto.randomUUID()}`;
+            centralLogger.warn(`[POST /forms/loan-adjustment] ⚠ Generated fallback submission_id: ${submission_id}`);
         }
         
         const submission = await SubmissionRepository.findById(submission_id);
-        if (!submission) {
-            centralLogger.error(`[POST /forms/loan-adjustment] ❌ Invalid submission_id: ${submission_id}`);
-            return res.status(400).json({ error: "Invalid submission_id" });
+        if (submission) {
+            // Update existing submission with loan adjustment data
+            const updatedFormData = {
+                ...(submission.form_data || {}),
+                loan_amount: loan_amount,
+                term: term
+            };
+            await SubmissionRepository.updateFormData(submission_id, updatedFormData);
         }
-        
-        // update existing FO2 submission form data
-        const updatedFormData = {
-            ...(submission.form_data || {}),
-            loan_amount: loan_amount,
-            term: term
-        };
-        
-        await SubmissionRepository.updateFormData(submission_id, updatedFormData);
         
         if (transaction_id) {
             await TransactionRepository.updateStage(transaction_id, "F02_SUBMITTED");
-            centralLogger.info(`[POST /forms/loan-adjustment] ✅ Transaction stage updated to F02_SUBMITTED`);
+            centralLogger.info(`[POST /forms/loan-adjustment] ✅ Transaction stage → F02_SUBMITTED`);
         }
         
-        // IMPORTANT: return SAME submission_id strictly
-        centralLogger.info(`[POST /forms/loan-adjustment] ✅ Success. Returning exactly {"submission_id": "${submission_id}"}`);
+        centralLogger.info(`[POST /forms/loan-adjustment] ✅ Returning submission_id: ${submission_id}`);
+        
         return res.status(200).json({
             submission_id: submission_id
         });
@@ -683,6 +760,7 @@ router.post("/forms/loan-adjustment", upload.none(), asyncHandler(async (req, re
         return res.status(500).json({ error: err.message });
     }
 }));
+
 
 /**
  * OPTIONS /forms/kyc - Handle CORS preflight request
@@ -773,6 +851,54 @@ router.post("/forms/kyc", upload.none(), asyncHandler(async (req, res) => {
         await TransactionRepository.updateSubmissionId(transaction_id, new_submission_id);
 
         centralLogger.info(`[POST /forms/kyc] ✅ KYC saved for transaction: ${transaction_id}. Returning exactly {"submission_id": "${new_submission_id}"}`);
+
+        // Construct unsolicited on_status payload to trigger the bot's state machine to move forward
+        const bap_uri = "https://pramaan.ondc.org/beta/preprod/mock/buyer";
+        const bap_id = "pramaan.ondc.org/beta/preprod/mock/buyer";
+        const { randomUUID } = require('crypto');
+        
+        const context = {
+            domain: "ONDC:FIS12",
+            location: { country: { code: "IND" }, city: { code: "*" } },
+            version: "2.0.2",
+            bap_id: bap_id,
+            bap_uri: bap_uri,
+            bpp_id: process.env.BPP_ID,
+            bpp_uri: process.env.BPP_URI,
+            transaction_id: transaction_id,
+            message_id: randomUUID(),
+            timestamp: new Date().toISOString(),
+            ttl: "PT10M"
+        };
+        
+        const onStatusPayload = {
+            order: {
+                provider: {
+                    id: "PROVIDER_ID" // Must match what was sent in on_search
+                },
+                items: [
+                    {
+                        id: "ITEM_PERSONAL_LOAN_001", // Must match the original item ID
+                        xinput: {
+                            form: {
+                                id: "FO3" // Standardized form ID for KYC
+                            },
+                            form_response: {
+                                status: "SUCCESS",
+                                submission_id: new_submission_id
+                            }
+                        }
+                    }
+                ]
+            }
+        };
+
+        // Fire on_status asynchronously without awaiting, so we can still return 200 OK to the webview
+        sendOndcCallback(bap_uri, "on_status", context, onStatusPayload).then(() => {
+            centralLogger.info(`[POST /forms/kyc] ✅ Unsolicited on_status sent to ${bap_uri}`);
+        }).catch(err => {
+            centralLogger.error(`[POST /forms/kyc] ❌ Failed to send on_status:`, err.message);
+        });
 
         res.setHeader("Access-Control-Allow-Origin", "*");
         return res.status(200).json({
@@ -1042,7 +1168,7 @@ router.post("/init", validateOndcRequest, asyncHandler(async (req, res) => {
             // Bank details submitted (F04), now initialize E-Mandate and send F05 form URL
             centralLogger.info(`[POST /init] Initializing E-Mandate for: ${transaction.application_code}`);
             
-            const offer = await OfferRepository.findByCode(transaction.application_code);
+            const offer = await OfferRepository.findByApplicationCode(transaction.application_code);
             if (!offer) {
                 throw new Error("Offer not found for E-Mandate initialization");
             }

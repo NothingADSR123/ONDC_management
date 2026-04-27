@@ -4,47 +4,20 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Set Loan Amount</title>
+  <title>Update Required Loan Value</title>
 </head>
 
 <body>
-  <!-- Fixed action to point to our BPP's POST endpoint -->
-  <form action="/ondc/forms/loan-adjustment" method="POST">
+  <form action="/ondc/forms/loan-adjustment">
     <label for="requestAmount">Requested Loan Amount</label>
-    <input type="text" id="requestAmount" name="requestAmount" value="50000" />
-
+    <input type="text" id="requestAmount" name="requestAmount" />
     <label for="requestTerm">Requested Loan Term</label>
-    <input type="text" id="requestTerm" name="requestTerm" value="12" />
-
-    <label for="insuranceProductName">Insurance Product Name</label>
-    <input type="text" id="insuranceProductName" name="insuranceProductName" value="Health Insurance" />
-
-    <label for="insuranceProductCoverAmount">Insurance Product Cover Amount</label>
-    <input type="text" id="insuranceProductCoverAmount" name="insuranceProductCoverAmount" value="100000" />
-
-    <label for="insuranceProductFee">Insurance Product Fee</label>
-    <input type="text" id="insuranceProductFee" name="insuranceProductFee" value="2000" />
-
-    <input type="hidden" id="formId" name="formId" value="F02">
-    <!-- Inject transaction_id and submission_id to maintain flow context -->
+    <input type="text" id="requestTerm" name="requestTerm" />
+    <input type="hidden" id="formId" name="formId" value="FO2">
     <input type="hidden" id="transaction_id" name="transaction_id" value="">
     <input type="hidden" id="submission_id" name="submission_id" value="">
-    
     <input type="submit" value="Submit">
   </form>
-
-  <script>
-    // Extract transaction_id and submission_id from URL and inject into form
-    const urlParams = new URLSearchParams(window.location.search);
-    const transactionId = urlParams.get('transaction_id');
-    const submissionId = urlParams.get('submission_id');
-    if (transactionId) {
-      document.getElementById('transaction_id').value = transactionId;
-    }
-    if (submissionId) {
-      document.getElementById('submission_id').value = submissionId;
-    }
-  </script>
 </body>
 
 </html>
