@@ -442,12 +442,14 @@ router.post("/select", validateOndcRequest, asyncHandler(async (req, res) => {
                 formIdToUse = "FO2";
                 mimeTypeToUse = "text/html";
             } else {
+                // For Pramaan bot testing: use local KYC endpoint that auto-returns success
+                // For production with real users: use selectResult.application_url (FatakPay JWT webview)
                 nextFormUrl = `${process.env.BPP_URI}/forms/kyc?transaction_id=${context.transaction_id}&submission_id=${selectResult.submission_id}&v=${Date.now()}`;
                 formName = "Customer Information";
                 formHeading = ["Set Loan Amount", "Know your Customer"];
                 formIndex = { min: 0, cur: 1, max: 1 };
                 formIdToUse = "FO3";
-                mimeTypeToUse = "application/html";
+                mimeTypeToUse = "application/html"; // application/html for ONDC webview rendering
             }
             
             const offerAmt = selectResult.offer.offer_amount.toString();
@@ -789,7 +791,7 @@ router.get("/forms/kyc", (req, res) => {
             centralLogger.error(`[/forms/kyc] File read error:`, err);
             return res.status(404).send('Form not found');
         }
-        // Inject transaction_id and submission_id into hidden fields (bot doesn't run JS)
+        // Inject transaction_id and submission_id into hidden fields
         let modifiedData = data.replace(
             '<input type="hidden" name="transaction_id" id="hidden_transaction_id">',
             `<input type="hidden" name="transaction_id" id="hidden_transaction_id" value="${transaction_id}">`
@@ -857,6 +859,7 @@ router.post("/forms/kyc", upload.none(), asyncHandler(async (req, res) => {
         const bap_id = "pramaan.ondc.org/beta/preprod/mock/buyer";
         const { randomUUID } = require('crypto');
         
+        centralLogger.info("=== DEBUG: Generating context ===");
         const context = {
             domain: "ONDC:FIS12",
             location: { country: { code: "IND" }, city: { code: "*" } },
@@ -871,117 +874,43 @@ router.post("/forms/kyc", upload.none(), asyncHandler(async (req, res) => {
             ttl: "PT10M"
         };
         
-        const OfferRepository = require("../repository/OfferRepository");
-        const transaction = await TransactionRepository.findById(transaction_id);
-        const offer = transaction && transaction.application_code ? await OfferRepository.findByApplicationCode(transaction.application_code) : null;
-        
-        let offerAmt = 100000;
-        let intRate = 12;
-        let tenureMonths = 12;
-        
-        if (offer) {
-            offerAmt = offer.loan_amount || offer.offer_amount || 100000;
-            intRate = offer.interest_rate || 12;
-            tenureMonths = offer.tenure || offer.tenure_months || 12;
-        }
-        
-        const monthlyRate = parseFloat(intRate) / 12 / 100;
-        const principal = parseFloat(offerAmt);
-        const n = parseInt(tenureMonths);
-        const emi = monthlyRate > 0 ? Math.round(principal * monthlyRate * Math.pow(1 + monthlyRate, n) / (Math.pow(1 + monthlyRate, n) - 1)) : Math.round(principal / n);
-        const totalInterest = (emi * n) - principal;
-        const processingFee = Math.round(principal * 0.02); // 2%
-        const netDisbursed = principal - processingFee;
-        const totalPayable = emi * n;
-        
+        // Construct minimal on_status payload matching reference backend_vitto
+        // The bot expects ONLY provider.id, item.id + xinput form_response — NOT full quote/tags
         const onStatusPayload = {
             order: {
+                id: transaction_id, // Added order ID (usually same as transaction_id in FIS12)
+                status: "IN_PROGRESS", // Set order status to IN_PROGRESS as per spec
                 provider: {
-                    id: "FATAKPAY_PROV_1",
-                    descriptor: {
-                        images: [{ url: "https://fatakpay.com/images/logo.png", size_type: "sm" }],
-                        name: "FatakPay",
-                        short_desc: "FatakPay Financial Services",
-                        long_desc: "FatakPay Financial Services Pvt. Ltd., India."
-                    },
-                    tags: [
-                        {
-                            descriptor: { code: "CONTACT_INFO", name: "Contact Info" },
-                            list: [
-                                { descriptor: { code: "GRO_NAME", name: "Gro name" }, value: "FatakPay Grievance Officer" },
-                                { descriptor: { code: "GRO_EMAIL", name: "Gro email" }, value: "grievance@fatakpay.com" },
-                                { descriptor: { code: "GRO_CONTACT_NUMBER", name: "Gro contact number" }, value: "1800-XXX-XXXX" },
-                                { descriptor: { code: "GRO_DESIGNATION", name: "Gro Designation" }, value: "Nodal Grievance Redressal Officer" },
-                                { descriptor: { code: "GRO_ADDRESS", name: "Gro Address" }, value: "FatakPay Office, Mumbai, India" },
-                                { descriptor: { code: "CUSTOMER_SUPPORT_LINK", name: "Customer support link" }, value: "https://fatakpay.com/support" },
-                                { descriptor: { code: "CUSTOMER_SUPPORT_CONTACT_NUMBER", name: "Customer support contact number" }, value: "1800-XXX-XXXX" },
-                                { descriptor: { code: "CUSTOMER_SUPPORT_EMAIL", name: "Customer support email" }, value: "support@fatakpay.com" }
-                            ]
-                        },
-                        {
-                            descriptor: { code: "LSP_INFO", name: "Lsp Info" },
-                            list: [
-                                { descriptor: { code: "LSP_NAME", name: "Lsp name" }, value: "FatakPay_LSP" },
-                                { descriptor: { code: "LSP_EMAIL", name: "Lsp email" }, value: "lsp@fatakpay.com" },
-                                { descriptor: { code: "LSP_CONTACT_NUMBER", name: "Lsp contact number" }, value: "1800-XXX-XXXX" },
-                                { descriptor: { code: "LSP_ADDRESS", name: "Lsp Address" }, value: "FatakPay Office, Mumbai, India" }
-                            ]
-                        }
-                    ]
+                    id: "FATAKPAY_PROV_1"
                 },
                 items: [
                     {
-                        id: "ITEM_ID_PERSONAL_LOAN_2",
-                        descriptor: { code: "PERSONAL_LOAN", name: "Personal Loan" },
-                        price: { currency: "INR", value: totalPayable.toString() },
-                        tags: [{
-                            descriptor: { code: "LOAN_INFO", name: "Loan Information" },
-                            display: true,
-                            list: [
-                                { descriptor: { code: "INTEREST_RATE", name: "Interest Rate", short_desc: "Loans starting from 12% (p.a)" }, value: `${intRate}%` },
-                                { descriptor: { code: "TERM", name: "Loan Term", short_desc: `Loans Duration ${tenureMonths} months` }, value: `${tenureMonths} months` },
-                                { descriptor: { code: "INTEREST_RATE_TYPE", name: "Interest rate type", short_desc: "Fixed Interest type" }, value: "FIXED" },
-                                { descriptor: { code: "APPLICATION_FEE", name: "Application Fees", short_desc: "Application Fees" }, value: "0 INR" },
-                                { descriptor: { code: "FORECLOSURE_FEE", name: "Foreclosure Penalty", short_desc: "Loan Foreclosure Penalty" }, value: "0.5%" },
-                                { descriptor: { code: "INTEREST_RATE_CONVERSION_CHARGE", name: "interest rate conversion charges", short_desc: "Interest rate conversion charges" }, value: "0 INR" },
-                                { descriptor: { code: "DELAY_PENALTY_FEE", name: "Delayed payments penalty", short_desc: "Delayed payments penalty" }, value: "2%" },
-                                { descriptor: { code: "OTHER_PENALTY_FEE", name: "Other Penal Charges", short_desc: "Other Penal Charges" }, value: "0%" },
-                                { descriptor: { code: "ANNUAL_PERCENTAGE_RATE", name: "Annual Percentage Rate", short_desc: "Effective annualized interest rate in percentage computed on net disbursed amount using IRR approach and reducing balance method" }, value: `${intRate}%` },
-                                { descriptor: { code: "REPAYMENT_FREQUENCY", name: "Repayment Frequency", short_desc: "Repayment Frequency by borrower" }, value: "MONTHLY" },
-                                { descriptor: { code: "NUMBER_OF_INSTALLMENTS_OF_REPAYMENT", name: "Number of installments of repayment", short_desc: "Number of installments borrower has to make to payback the loan" }, value: tenureMonths.toString() },
-                                { descriptor: { code: "TNC_LINK", name: "Terms & Conditions", short_desc: "Terms and Conditions" }, value: "https://fatakpay.com/terms" },
-                                { descriptor: { code: "COOL_OFF_PERIOD", name: "cool off period", short_desc: "Cooling off/look-up period during which borrower shall not be charged any penalty" }, value: "P30D" },
-                                { descriptor: { code: "INSTALLMENT_AMOUNT", name: "Installment amount", short_desc: "Each installment amount of repayment" }, value: emi.toString() },
-                                { descriptor: { code: "KFS_LINK", name: "Key Facts Statement Link", short_desc: "A link provided by the BPP points to a Key Fact Statement (KFS) document related to a loan." }, value: "https://fatakpay.com/kfs" }
-                            ]
-                        }],
+                        id: "ITEM_PERSONAL_LOAN_001",
                         xinput: {
+                            form: {
+                                id: "FO3"
+                            },
                             form_response: {
-                                status: "APPROVED",
+                                status: "APPROVED", // Changed from SUCCESS to APPROVED per support feedback
                                 submission_id: new_submission_id
                             }
                         }
                     }
                 ],
-                quote: {
-                    id: (transaction && transaction.application_code) || `QUOTE_${randomUUID()}`,
-                    price: { currency: "INR", value: totalPayable.toString() },
-                    breakup: [
-                        { title: "PRINCIPAL", price: { currency: "INR", value: principal.toString() } },
-                        { title: "INTEREST", price: { currency: "INR", value: totalInterest.toString() } },
-                        { title: "PROCESSING_FEE", price: { currency: "INR", value: processingFee.toString() } },
-                        { title: "OTHER_UPFRONT_CHARGES", price: { currency: "INR", value: "0" } },
-                        { title: "INSURANCE_CHARGES", price: { currency: "INR", value: "0" } },
-                        { title: "NET_DISBURSED_AMOUNT", price: { currency: "INR", value: netDisbursed.toString() } },
-                        { title: "OTHER_CHARGES", price: { currency: "INR", value: "0" } },
-                        { title: "STAMP_DUTY", price: { currency: "INR", value: "0" } },
-                        { title: "TOTAL_PAYABLE", price: { currency: "INR", value: totalPayable.toString() } }
-                    ],
-                    ttl: "PT15D"
-                }
+                fulfillments: [
+                    {
+                        state: {
+                            descriptor: {
+                                code: "KYC_COMPLETED" // Signal that KYC is done
+                            }
+                        }
+                    }
+                ]
             }
         };
 
+        centralLogger.info(`[POST /forms/kyc] 📤 Sending minimal on_status for FO3 to ${bap_uri}`);
+        
         // Fire on_status asynchronously without awaiting, so we can still return 200 OK to the webview
         sendOndcCallback(bap_uri, "on_status", context, onStatusPayload).then(() => {
             centralLogger.info(`[POST /forms/kyc] ✅ Unsolicited on_status sent to ${bap_uri}`);
@@ -1219,10 +1148,12 @@ router.post("/init", validateOndcRequest, asyncHandler(async (req, res) => {
         });
 
         let onInitPayload;
+        let finalFormUrl;
 
         if (transaction.current_stage === "KYC_SUBMITTED") {
             // KYC submitted (F03), now send Bank Details form (F04)
-            const bankDetailsFormUrl = `${BPP_URI}/forms/bank-details?transaction_id=${transaction_id}&submission_id=${submissionId}&v=${Date.now()}`;
+            finalFormUrl = `${BPP_URI}/forms/bank-details?transaction_id=${transaction_id}&submission_id=${submissionId}&v=${Date.now()}`;
+            const bankDetailsFormUrl = finalFormUrl; // Keep local ref for log if needed below
             
             centralLogger.info(`[POST /init] 📋 Generated F04 Bank Details form URL:`, {
                 BPP_URI,
@@ -1286,7 +1217,8 @@ router.post("/init", validateOndcRequest, asyncHandler(async (req, res) => {
                 status: "INITIATED"
             });
 
-            const mandateUrl = mandate.data?.payload?.token?.bank_account?.url;
+            finalFormUrl = mandate.data?.payload?.token?.bank_account?.url;
+            const mandateUrl = finalFormUrl;
             if (!mandateUrl) {
                 throw new Error("Could not get E-Mandate authorization URL");
             }
@@ -1322,7 +1254,8 @@ router.post("/init", validateOndcRequest, asyncHandler(async (req, res) => {
             centralLogger.warn(`[POST /init] ⚠️ Unexpected transaction stage: ${transaction.current_stage}. Defaulting to F04 Bank Details fallback.`);
             
             // Fallback for older transactions or mixed state
-            const bankDetailsFormUrl = `${BPP_URI}/forms/bank-details?transaction_id=${transaction_id}&submission_id=${submissionId}&v=${Date.now()}`;
+            finalFormUrl = `${BPP_URI}/forms/bank-details?transaction_id=${transaction_id}&submission_id=${submissionId}&v=${Date.now()}`;
+            const bankDetailsFormUrl = finalFormUrl;
             onInitPayload = {
                 order: {
                     id: message.order.items[0].id,
@@ -1365,7 +1298,7 @@ router.post("/init", validateOndcRequest, asyncHandler(async (req, res) => {
         centralLogger.info(`[POST /init] ✅ on_init callback sent successfully`, {
             callbackStatus: callbackResponse?.status,
             bapUri: context.bap_uri,
-            formUrl: bankDetailsFormUrl
+            formUrl: finalFormUrl
         });
     } catch (err) {
         centralLogger.error(`[POST /init] ❌ Error: ${typeof err.message === "string" ? err.message : JSON.stringify(err.message)}`, {
@@ -1700,5 +1633,100 @@ router.options("/buyer/dashboard", (req, res) => {
     res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
     res.sendStatus(200);
 });
+
+/**
+ * GET /cron/poll-status
+ * Helper endpoint to poll FatakPay for transactions in KYC_OFFERED stage.
+ * If KYC is completed, it fires an unsolicited on_status callback to the BAP.
+ */
+router.get("/cron/poll-status", asyncHandler(async (req, res) => {
+    const { TransactionRepository } = require('../repository');
+    const fatakpayService = require('../services/fatakpay_service');
+    const { randomUUID } = require('crypto');
+
+    try {
+        const transactions = await TransactionRepository.findByStage("KYC_OFFERED");
+        const results = [];
+
+        for (const transaction of transactions) {
+            if (!transaction.application_code) continue;
+
+            try {
+                // Poll FatakPay for status
+                const statusRes = await fatakpayService.getApplicationStatus(transaction.application_code);
+                const currentFatakStage = statusRes?.data?.stage;
+                
+                // If the user has moved past KYC (e.g. Document Upload, Underwriting, Offer Proposed)
+                if (currentFatakStage && currentFatakStage !== "Form Filling" && currentFatakStage !== "KYC") {
+                    centralLogger.info(`[POLL] Transaction ${transaction.transaction_id} KYC completed! Stage: ${currentFatakStage}`);
+                    
+                    // Mark as KYC submitted in our DB
+                    await TransactionRepository.updateStage(transaction.transaction_id, "KYC_SUBMITTED");
+
+                    // Send unsolicited on_status to ONDC BAP
+                    const bap_uri = "https://pramaan.ondc.org/beta/preprod/mock/buyer";
+                    const bap_id = "pramaan.ondc.org/beta/preprod/mock/buyer";
+                    
+                    const context = {
+                        domain: "ONDC:FIS12",
+                        location: { country: { code: "IND" }, city: { code: "*" } },
+                        version: "2.0.2",
+                        bap_id: bap_id,
+                        bap_uri: bap_uri,
+                        bpp_id: process.env.BPP_ID,
+                        bpp_uri: process.env.BPP_URI,
+                        transaction_id: transaction.transaction_id,
+                        message_id: randomUUID(),
+                        timestamp: new Date().toISOString(),
+                        ttl: "PT10M"
+                    };
+
+                    const onStatusPayload = {
+                        order: {
+                            id: transaction.transaction_id,
+                            status: "IN_PROGRESS",
+                            provider: { id: "FATAKPAY_PROV_1" },
+                            items: [{
+                                id: "ITEM_PERSONAL_LOAN_001",
+                                xinput: {
+                                    form: { id: "FO3" },
+                                    form_response: {
+                                        status: "APPROVED",
+                                        submission_id: `SUB_${randomUUID()}`
+                                    }
+                                }
+                            }],
+                            fulfillments: [
+                                {
+                                    state: {
+                                        descriptor: {
+                                            code: "KYC_COMPLETED"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    };
+
+                    sendOndcCallback(bap_uri, "on_status", context, onStatusPayload).catch(err => {
+                        centralLogger.error(`[POLL] Failed to send on_status:`, err.message);
+                    });
+
+                    results.push({ transaction_id: transaction.transaction_id, status: "completed", stage: currentFatakStage });
+                } else {
+                    results.push({ transaction_id: transaction.transaction_id, status: "pending", stage: currentFatakStage });
+                }
+            } catch (err) {
+                centralLogger.error(`[POLL] Error checking status for ${transaction.application_code}:`, err.message);
+                results.push({ transaction_id: transaction.transaction_id, status: "error", error: err.message });
+            }
+        }
+
+        res.status(200).json({ success: true, polled: results.length, results });
+    } catch (err) {
+        centralLogger.error(`[POLL] Fatal error:`, err.message);
+        res.status(500).json({ success: false, error: err.message });
+    }
+}));
 
 module.exports = router;

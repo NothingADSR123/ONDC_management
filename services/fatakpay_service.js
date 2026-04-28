@@ -1,4 +1,5 @@
 const axios = require('axios');
+const jwt = require('jsonwebtoken');
 require('dotenv').config();
 const centralLogger = require('../config/logs-config');
 console.log('[DEBUG] centralLogger loaded');
@@ -14,6 +15,38 @@ class FatakPayService {
         // Validate that credentials are available
         if (!this.clientId || !this.clientSecret) {
             console.warn("⚠️  FatakPay credentials not found in environment variables");
+        }
+        
+        // JWT configuration for webview authentication
+        this.webAuthUrl = process.env.FATAK_WEB_AUTH_URL || "https://uatweb.fatakpay.com/authentication/login";
+        // Default to clientSecret if a specific JWT secret is not provided
+        this.webAuthJWTSecret = process.env.FATAK_WEB_JWT_SECRET || this.clientSecret;
+        this.platformUrl = process.env.BPP_URI || "bpp.credit.becknprotocol.org";
+    }
+
+    /** 0. Generate Web Application URL with JWT authentication */
+    generateApplicationURL(mobile, platformUrl) {
+        try {
+            if (!this.webAuthJWTSecret || !this.webAuthUrl) {
+                centralLogger.warn('Web authentication configuration missing. URL generation may fail.');
+            }
+            
+            // Create payload for JWT
+            const payload = {
+                mobile: mobile,
+                iss: platformUrl || this.platformUrl
+            };
+            
+            // Sign the token with HS256
+            const token = jwt.sign(payload, this.webAuthJWTSecret, { 
+                algorithm: 'HS256' 
+            });
+            
+            // Return formatted URL
+            return `${this.webAuthUrl}?userToken=${token}`;
+        } catch (error) {
+            centralLogger.error('Failed to generate application URL', error);
+            throw error;
         }
     }
 

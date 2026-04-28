@@ -375,6 +375,10 @@ class OndcServices {
       }
 
       await TransactionRepository.updateApplicationCode(transactionId, appCode);
+      
+      // Save mobile number to metadata to be used for JWT generation later
+      await TransactionRepository.updateMetadata(transactionId, { mobile: contactNumber });
+      
       centralLogger.info(
         `[ONDC Service lead_form] Application created: ${appCode}`
       );
@@ -749,6 +753,18 @@ class OndcServices {
       const offerAmount = offer ? (offer.loan_amount || offer.offer_amount) : 100000;
       const tenureMonths = offer ? (offer.tenure || offer.tenure_months) : 12;
       const interestRate = offer ? offer.interest_rate : 12.0;
+      
+      const mobile = transaction.metadata?.mobile;
+      let applicationUrl = null;
+      try {
+          if (mobile) {
+              const platformUrl = getFatakService().platformUrl || process.env.BPP_URI || "https://example.com";
+              applicationUrl = getFatakService().generateApplicationURL(mobile, platformUrl);
+              centralLogger.info(`[ONDC Service] ✅ Generated FatakPay JWT URL: ${applicationUrl}`);
+          }
+      } catch (err) {
+          centralLogger.error(`[ONDC Service] ❌ Failed to generate FatakPay URL: ${err.message}`);
+      }
 
       // Update stage to KYC_OFFERED
       await TransactionRepository.updateStage(transaction.transaction_id, "KYC_OFFERED");
@@ -758,6 +774,7 @@ class OndcServices {
           type: "KYC_DELIVERY",
           submission_id: submissionId,
           application_code: applicationCode,
+          application_url: applicationUrl,
           next_form: "F03",
           form_status: "SUCCESS",
           offer: {

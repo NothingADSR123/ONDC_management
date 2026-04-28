@@ -26,6 +26,12 @@ module.exports = (sequelize) => {
       type: DataTypes.STRING(50),
       defaultValue: 'PENDING',
       comment: 'Status: PENDING, IN_PROGRESS, COMPLETED, REJECTED'
+    },
+    metadata: {
+      type: DataTypes.JSONB,
+      defaultValue: {},
+      allowNull: true,
+      comment: 'Stores mobile, on_search/on_select callback data, etc.'
     }
   }, {
     tableName: 'transactions',
