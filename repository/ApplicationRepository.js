@@ -5,23 +5,27 @@ class ApplicationRepository {
    * Create new application
    */
   static async create(appCode, data) {
-    return await Application.create({
+    const payload = {
       application_code: appCode,
       transaction_id: data.transaction_id,
       pan: data.pan,
       mobile: data.mobile,
       email: data.email,
       first_name: data.first_name,
-      middle_name: data.middle_name,
       last_name: data.last_name,
-      dob: data.dob,
-      monthly_income: data.monthly_income,
-      employment_type: data.employment_type,
-      company_name: data.company_name,
-      pincode: data.pincode,
       current_stage: data.current_stage || 'INITIATED',
       application_data: data.application_data || {}
-    });
+    };
+
+    // Only add optional fields if they're provided
+    if (data.middle_name !== undefined) payload.middle_name = data.middle_name;
+    if (data.dob !== undefined) payload.dob = data.dob;
+    if (data.monthly_income !== undefined) payload.monthly_income = data.monthly_income;
+    if (data.employment_type !== undefined) payload.employment_type = data.employment_type;
+    if (data.company_name !== undefined) payload.company_name = data.company_name;
+    if (data.pincode !== undefined) payload.pincode = data.pincode;
+
+    return await Application.create(payload);
   }
 
   /**

@@ -1,6 +1,5 @@
 const axios = require('axios');
-const jwt = require('jsonwebtoken');
-require('dotenv').config();
+require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
 const centralLogger = require('../config/logs-config');
 console.log('[DEBUG] centralLogger loaded');
 
@@ -15,38 +14,6 @@ class FatakPayService {
         // Validate that credentials are available
         if (!this.clientId || !this.clientSecret) {
             console.warn("⚠️  FatakPay credentials not found in environment variables");
-        }
-        
-        // JWT configuration for webview authentication
-        this.webAuthUrl = process.env.FATAK_WEB_AUTH_URL || "https://uatweb.fatakpay.com/authentication/login";
-        // Default to clientSecret if a specific JWT secret is not provided
-        this.webAuthJWTSecret = process.env.FATAK_WEB_JWT_SECRET || this.clientSecret;
-        this.platformUrl = process.env.BPP_URI || "bpp.credit.becknprotocol.org";
-    }
-
-    /** 0. Generate Web Application URL with JWT authentication */
-    generateApplicationURL(mobile, platformUrl) {
-        try {
-            if (!this.webAuthJWTSecret || !this.webAuthUrl) {
-                centralLogger.warn('Web authentication configuration missing. URL generation may fail.');
-            }
-            
-            // Create payload for JWT
-            const payload = {
-                mobile: mobile,
-                iss: platformUrl || this.platformUrl
-            };
-            
-            // Sign the token with HS256
-            const token = jwt.sign(payload, this.webAuthJWTSecret, { 
-                algorithm: 'HS256' 
-            });
-            
-            // Return formatted URL
-            return `${this.webAuthUrl}?userToken=${token}`;
-        } catch (error) {
-            centralLogger.error('Failed to generate application URL', error);
-            throw error;
         }
     }
 
@@ -186,9 +153,50 @@ class FatakPayService {
 
     /** 5. KYC Digilocker URL [cite: 302, 305] */
     async getDigilockerUrl(applicationCode, lspId = 64) {
+        // Check if we're in mock mode for Pramaan testing
+        if (process.env.MOCK_KYC === 'true') {
+            centralLogger.info(`[MOCK] Skipping real Digilocker, returning mock success`);
+            return {
+                success: true,
+                message: 'Redirect url (MOCKED)',
+                data: `${process.env.BPP_URI}/forms/kyc?application_code=${applicationCode}&lsp_id=${lspId}`,
+                status: true,
+                status_code: 200
+            };
+        }
+        
+        // Real implementation for production
         if (!this.token) await this.generateToken();
         const response = await axios.get(`${this.baseUrl}/external-api/v1/get-digilocker-url/`, {
             params: { application_code: applicationCode, lsp_id: lspId },
+            headers: this.getHeaders(),
+            timeout: 30000
+        });
+        return response.data;
+    }
+
+    /** 6. Digilocker Callback API - Verify KYC completion */
+    async verifyDigilockerCallback(code, state) {
+        // Check if we're in mock mode for Pramaan testing
+        if (process.env.MOCK_KYC === 'true') {
+            centralLogger.info(`[MOCK] Skipping FatakPay callback verification`);
+            return {
+                success: true,
+                message: 'Aadhar verification successful (MOCKED)',
+                data: {
+                    aadhar: true,
+                    pan: true,
+                    status: true,
+                    reason: 'Aadhar verification successful (MOCKED)'
+                },
+                status_code: 200
+            };
+        }
+        
+        // Real implementation for production
+        if (!this.token) await this.generateToken();
+        const response = await axios.get(`${this.baseUrl}/external-api/v1/digi-locker-callback/`, {
+            params: { code, state },
             headers: this.getHeaders(),
             timeout: 30000
         });
@@ -289,4 +297,7 @@ const instance = new FatakPayService();
 console.log("[FATAKPAY_SERVICE] Creating instance with methods:", Object.getOwnPropertyNames(Object.getPrototypeOf(instance)));
 console.log("[FATAKPAY_SERVICE] Instance type:", typeof instance);
 console.log("[FATAKPAY_SERVICE] Has generateToken:", typeof instance.generateToken);
+
+// Export both as default and as named export for flexibility
 module.exports = instance;
+module.exports.getFatakService = () => instance;

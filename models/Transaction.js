@@ -31,7 +31,7 @@ module.exports = (sequelize) => {
       type: DataTypes.JSONB,
       defaultValue: {},
       allowNull: true,
-      comment: 'Stores mobile, on_search/on_select callback data, etc.'
+      comment: 'JSONB metadata for storing ONDC callback data, KYC status, etc.'
     }
   }, {
     tableName: 'transactions',
