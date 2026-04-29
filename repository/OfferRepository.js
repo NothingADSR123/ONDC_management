@@ -8,10 +8,10 @@ class OfferRepository {
     return await Offer.create({
       offer_id: offerId,
       application_code: data.application_code,
-      offer_amount: data.offer_amount || data.loan_amount,
-      tenure_months: data.tenure_months || data.tenure,
+      loan_amount: data.offer_amount || data.loan_amount,
+      tenure: data.tenure_months || data.tenure,
       interest_rate: data.interest_rate,
-      processing_fee: data.processing_fee || 0
+      offer_data: { processing_fee: data.processing_fee || 0 }
     });
   }
 

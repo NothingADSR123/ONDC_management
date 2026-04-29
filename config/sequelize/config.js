@@ -1,5 +1,5 @@
 const env = process.env.NODE_ENV || 'development';
-require("dotenv").config();
+require("dotenv").config({ path: require('path').resolve(__dirname, '../../.env') });
 
 const config = {
   development: {

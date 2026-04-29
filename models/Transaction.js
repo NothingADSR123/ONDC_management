@@ -26,6 +26,12 @@ module.exports = (sequelize) => {
       type: DataTypes.STRING(50),
       defaultValue: 'PENDING',
       comment: 'Status: PENDING, IN_PROGRESS, COMPLETED, REJECTED'
+    },
+    metadata: {
+      type: DataTypes.JSONB,
+      defaultValue: {},
+      allowNull: true,
+      comment: 'JSONB metadata for storing ONDC callback data, KYC status, etc.'
     }
   }, {
     tableName: 'transactions',

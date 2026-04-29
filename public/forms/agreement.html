@@ -23,13 +23,14 @@
         .agreement-text { background: #f5f5f5; padding: 20px; border-radius: 8px; max-height: 300px; overflow-y: auto; font-size: 12px; line-height: 1.8; margin: 20px 0; }
         .agreement-text p { margin-bottom: 12px; }
         .error-text { color: #dc3545; font-size: 12px; margin-top: 5px; }
-        .btn-submit { width: 100%; padding: 12px; font-weight: 600; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border: 0; margin-top: 25px; border-radius: 8px; color: white; }
+        .btn-submit { width: 100%; padding: 12px; font-weight: 600; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border: 0; margin-top: 25px; border-radius: 8px; color: white; cursor: pointer; }
         .btn-submit:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(102, 126, 234, 0.3); color: white; }
         .btn-submit:disabled { opacity: 0.6; cursor: not-allowed; }
         .consent-section { margin-top: 20px; }
         .checkbox-label { font-weight: 500; cursor: pointer; margin-left: 8px; }
         .spinner-border { width: 18px; height: 18px; margin-right: 8px; }
         .section-title { font-weight: 700; color: #333; margin: 20px 0 15px 0; font-size: 16px; border-bottom: 2px solid #667eea; padding-bottom: 10px; }
+        .info-text { background: #e7f3ff; border-left: 4px solid #667eea; padding: 12px; border-radius: 4px; margin-bottom: 20px; font-size: 13px; color: #333; }
     </style>
 </head>
 <body>
@@ -37,10 +38,14 @@
         <div class="card">
             <div class="card-header">
                 <h2>📋 Loan Agreement</h2>
-                <div class="step-indicator">Review Your Loan Details</div>
+                <div class="step-indicator">Step 5 of 5 - Final Agreement & E-Signature</div>
             </div>
             <div class="card-body">
                 
+                <div class="info-text" id="infoBox">
+                    ℹ️ Review your loan agreement and sign digitally using Aadhaar-based e-signature.
+                </div>
+
                 <div class="section-title">Loan Summary</div>
 
                 <div class="summary-box" id="summaryBox">
@@ -102,34 +107,37 @@
                     <p><strong>9. Governing Law:</strong> This agreement is governed by the laws of India. Both parties submit to the jurisdiction of courts in India.</p>
                 </div>
 
-                <form id="agreementForm" onsubmit="submitAgreement(event)">
+                <form id="agreementForm">
+                    <!-- Hidden fields for transaction tracking -->
+                    <input type="hidden" name="transaction_id" id="hidden_transaction_id">
+                    <input type="hidden" name="submission_id" id="hidden_submission_id">
                     
                     <div class="consent-section">
                         <div class="form-check">
-                            <input type="checkbox" class="form-check-input" id="agreeTerms" required>
-                            <label class="form-check-label" for="agreeTerms">
+                            <input type="checkbox" class="form-check-input" id="consent_for_loan_agreement" name="consent_for_loan_agreement" required>
+                            <label class="form-check-label" for="consent_for_loan_agreement">
                                 I have read and agree to the loan agreement and terms & conditions
                             </label>
                             <div class="error-text" id="agreeError"></div>
                         </div>
 
                         <div class="form-check mt-3">
-                            <input type="checkbox" class="form-check-input" id="consentKFS" required>
-                            <label class="form-check-label" for="consentKFS">
+                            <input type="checkbox" class="form-check-input" id="consent_for_kfs" name="consent_for_kfs" required>
+                            <label class="form-check-label" for="consent_for_kfs">
                                 I consent to receive the Key Fact Statement (KFS) document
                             </label>
                         </div>
 
                         <div class="form-check mt-3">
-                            <input type="checkbox" class="form-check-input" id="consentDisbursement" required>
-                            <label class="form-check-label" for="consentDisbursement">
+                            <input type="checkbox" class="form-check-input" id="consent_for_sanction" name="consent_for_sanction" required>
+                            <label class="form-check-label" for="consent_for_sanction">
                                 I consent to direct disbursement of loan amount to my bank account
                             </label>
                         </div>
                     </div>
 
                     <button type="submit" class="btn btn-submit" id="submitBtn">
-                        <span id="btnText">✓ Accept & Apply for Loan</span>
+                        <span id="btnText">✓ Sign Agreement with Aadhaar</span>
                     </button>
                 </form>
             </div>
@@ -137,99 +145,175 @@
     </div>
 
     <script>
-        // Load loan details from sessionStorage
-        function loadLoanDetails() {
-            const loanAmount = parseInt(sessionStorage.getItem('loanAmount') || 100000);
-            const tenure = parseInt(sessionStorage.getItem('tenure') || 12);
+        const MOCK_MODE = {{MOCK_MODE}};
+        const ESIGN_LINK = '{{ESIGN_LINK}}';
 
-            // Calculate EMI (Simplified formula: Simple Interest)
-            const monthlyRate = (30 / 100) / 12;
-            const emi = Math.round((loanAmount * monthlyRate) / (1 - Math.pow(1 + monthlyRate, -tenure)));
-            const processingFee = 3500;
-            const disbursed = loanAmount - processingFee;
+        function logAgreement(level, message, data = null) {
+            const timestamp = new Date().toISOString().split('T')[1].split('.')[0];
+            const prefix = `[${timestamp}] AGREEMENT`;
+            
+            if (level === 'info') {
+                console.log(`%c${prefix} INFO: ${message}`, 'color: #0066cc; font-weight: bold;', data || '');
+            } else if (level === 'success') {
+                console.log(`%c${prefix} ✓ SUCCESS: ${message}`, 'color: #00aa00; font-weight: bold;', data || '');
+            } else if (level === 'error') {
+                console.error(`%c${prefix} ✗ ERROR: ${message}`, 'color: #cc0000; font-weight: bold;', data || '');
+            } else if (level === 'warn') {
+                console.warn(`%c${prefix} ⚠ WARNING: ${message}`, 'color: #ff9900; font-weight: bold;', data || '');
+            }
+        }
+
+        // Load loan details from URL parameters
+        function loadLoanDetails() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const loanAmount = parseInt(urlParams.get('loan_amount') || 100000);
+            const tenure = parseInt(urlParams.get('tenure') || 12);
+            const interestRate = parseFloat(urlParams.get('interest_rate') || 30);
+            const emi = parseFloat(urlParams.get('emi') || 8965);
+            const totalPayable = parseFloat(urlParams.get('total_payable') || 107580);
+            const processingFee = loanAmount - (totalPayable - (emi * tenure));
+
+            logAgreement('info', 'Loan details loaded from URL', {
+                loanAmount, tenure, interestRate, emi, totalPayable
+            });
 
             document.getElementById('loanAmountDisplay').textContent = `₹${loanAmount.toLocaleString('en-IN')}`;
             document.getElementById('tenureDisplay').textContent = `${tenure} months`;
-            document.getElementById('interestDisplay').textContent = '30% p.a.';
-            document.getElementById('processingFeeDisplay').textContent = `₹${processingFee.toLocaleString('en-IN')}`;
-            document.getElementById('emiDisplay').textContent = `₹${emi.toLocaleString('en-IN')}`;
-            document.getElementById('disbursedDisplay').textContent = `₹${disbursed.toLocaleString('en-IN')}`;
+            document.getElementById('interestDisplay').textContent = `${interestRate}% p.a.`;
+            document.getElementById('processingFeeDisplay').textContent = `₹${Math.round(processingFee).toLocaleString('en-IN')}`;
+            document.getElementById('emiDisplay').textContent = `₹${Math.round(emi).toLocaleString('en-IN')}`;
+            document.getElementById('disbursedDisplay').textContent = `₹${(loanAmount - Math.round(processingFee)).toLocaleString('en-IN')}`;
         }
 
         async function submitAgreement(event) {
             event.preventDefault();
 
-            const agreeTerms = document.getElementById('agreeTerms').checked;
-            const consentKFS = document.getElementById('consentKFS').checked;
-            const consentDisbursement = document.getElementById('consentDisbursement').checked;
+            const transactionId = document.getElementById('hidden_transaction_id').value;
+            const submissionId = document.getElementById('hidden_submission_id').value;
+            const consentLoanAgreement = document.getElementById('consent_for_loan_agreement').checked;
+            const consentKFS = document.getElementById('consent_for_kfs').checked;
+            const consentSanction = document.getElementById('consent_for_sanction').checked;
 
-            if (!agreeTerms || !consentKFS || !consentDisbursement) {
+            if (!consentLoanAgreement || !consentKFS || !consentSanction) {
                 document.getElementById('agreeError').textContent = 'You must accept all terms to proceed';
+                logAgreement('warn', 'User did not accept all terms');
+                return;
+            }
+
+            if (!transactionId || !submissionId) {
+                alert('Error: Missing transaction_id or submission_id. Please refresh and try again.');
+                logAgreement('error', 'Missing transaction or submission ID');
                 return;
             }
 
             document.getElementById('agreeError').textContent = '';
 
-            // Store consent
-            sessionStorage.setItem('consent_for_loan_agreement', 'True');
-            sessionStorage.setItem('consent_for_kfs', 'True');
-            sessionStorage.setItem('consent_for_direct_disbursement', 'True');
-
             const submitBtn = document.getElementById('submitBtn');
             submitBtn.disabled = true;
-            document.getElementById('btnText').innerHTML = '<div class="spinner-border"></div>Processing Application...';
+            const originalText = document.getElementById('btnText').innerHTML;
 
             try {
-                // Call /confirm endpoint to trigger disbursement
-                const submissionId = sessionStorage.getItem('submissionId');
-                const transactionId = sessionStorage.getItem('transactionId');
-                const messageId = sessionStorage.getItem('messageId');
-
-                if (!submissionId || !transactionId) {
-                    throw new Error('Missing application data');
-                }
-
-                const confirmResponse = await fetch('/ondc/confirm', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        context: {
-                            transaction_id: transactionId,
-                            message_id: messageId,
-                            bpp_id: 'bpp.fatakpay.com',
-                            bpp_uri: 'http://localhost:3000/ondc'
-                        },
-                        message: {
-                            order: {
-                                items: [{
-                                    id: 'ITEM_PERSONAL_LOAN_001',
-                                    xinput: { form_response: { submission_id: submissionId } }
-                                }]
-                            }
-                        }
-                    })
+                logAgreement('info', 'Processing agreement submission', {
+                    transactionId,
+                    submissionId,
+                    mockMode: MOCK_MODE,
+                    hasEsignLink: !!ESIGN_LINK
                 });
 
-                const confirmData = await confirmResponse.json();
+                // If we have an e-sign link (real mode), redirect to it
+                if (ESIGN_LINK && !MOCK_MODE) {
+                    logAgreement('info', 'Redirecting to FatakPay e-sign service');
+                    document.getElementById('btnText').innerHTML = '<div class="spinner-border"></div>Redirecting to e-sign...';
+                    
+                    // Store consents in sessionStorage before redirecting
+                    sessionStorage.setItem('agreement_consents', JSON.stringify({
+                        consent_for_loan_agreement: consentLoanAgreement,
+                        consent_for_kfs: consentKFS,
+                        consent_for_sanction: consentSanction
+                    }));
+                    
+                    // Redirect to e-sign link
+                    window.location.href = ESIGN_LINK;
+                    return;
+                }
 
-                if (confirmData.message?.ack?.status === 'ACK') {
-                    // Success - redirect to success page
-                    sessionStorage.setItem('disbursementStatus', 'SUCCESS');
-                    setTimeout(() => {
-                        window.location.href = '/forms/success.html';
-                    }, 2000);
+                // Mock mode - submit directly
+                logAgreement('info', 'Submitting agreement form (mock mode)');
+                document.getElementById('btnText').innerHTML = '<div class="spinner-border"></div>Processing Agreement...';
+
+                const formData = new FormData();
+                formData.append('transaction_id', transactionId);
+                formData.append('submission_id', submissionId);
+                formData.append('consent_for_loan_agreement', consentLoanAgreement ? 'True' : 'False');
+                formData.append('consent_for_kfs', consentKFS ? 'True' : 'False');
+                formData.append('consent_for_sanction', consentSanction ? 'True' : 'False');
+
+                const response = await fetch('/ondc/forms/submit-agreement', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                logAgreement('info', 'Response received from server', {
+                    status: response.status,
+                    data: data
+                });
+
+                if (response.ok) {
+                    logAgreement('success', 'Agreement submitted successfully');
+                    
+                    sessionStorage.setItem('submissionId', submissionId);
+                    sessionStorage.setItem('transactionId', transactionId);
+                    
+                    submitBtn.disabled = false;
+                    document.getElementById('btnText').innerHTML = '✅ Agreement Complete - Pramaan will continue...';
+                    submitBtn.style.background = 'linear-gradient(135deg, #28a745 0%, #20c997 100%)';
+                    
+                    logAgreement('success', 'Agreement form completed. Pramaan will continue the flow.');
+                    alert('✅ Loan Agreement Complete!\n\nPramaan will continue the flow automatically.');
                 } else {
-                    throw new Error(confirmData.message?.error?.message || 'Confirmation failed');
+                    const errMsg = data.error || data.message || 'Form submission failed';
+                    logAgreement('error', 'Form submission failed', { status: response.status, error: errMsg });
+                    alert(`❌ Error: ${errMsg}`);
+                    submitBtn.disabled = false;
+                    document.getElementById('btnText').innerHTML = originalText;
                 }
             } catch (error) {
-                alert(`Error: ${error.message}`);
+                logAgreement('error', 'Network error during submission', { message: error.message });
+                alert(`❌ Network error: ${error.message}`);
                 submitBtn.disabled = false;
-                document.getElementById('btnText').innerHTML = '✓ Accept & Apply for Loan';
+                document.getElementById('btnText').innerHTML = originalText;
             }
         }
 
-        // Initialize on page load
+        // Attach form submission handler
+        document.getElementById('agreementForm').addEventListener('submit', submitAgreement);
+
+        // Load and inject transaction_id and submission_id from URL params
         window.addEventListener('load', () => {
+            const urlParams = new URLSearchParams(window.location.search);
+            const transactionId = urlParams.get('transaction_id');
+            const submissionId = urlParams.get('submission_id');
+
+            if (transactionId) {
+                document.getElementById('hidden_transaction_id').value = transactionId;
+            }
+            if (submissionId) {
+                document.getElementById('hidden_submission_id').value = submissionId;
+            }
+
+            logAgreement('info', 'Agreement Form Loaded', { 
+                transactionId, 
+                submissionId,
+                mockMode: MOCK_MODE,
+                hasEsignLink: !!ESIGN_LINK
+            });
+            
+            if (MOCK_MODE) {
+                document.getElementById('infoBox').innerHTML = '⚠️ <strong>MOCK MODE:</strong> This form is in mock mode for testing. In production, you will be redirected to FatakPay\'s e-sign service.';
+            }
+            
             loadLoanDetails();
         });
     </script>
