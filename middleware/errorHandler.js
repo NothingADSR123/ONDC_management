@@ -70,25 +70,45 @@ const validationErrorHandler = (errors) => {
  * Database error handler
  */
 const databaseErrorHandler = (err) => {
-  centralLogger.error('Database error:', err);
+  const errorDetails = {
+    name: err.name,
+    code: err.code,
+    message: err.message,
+    sql: err.sql,
+    detail: err.detail,
+    table: err.table,
+    column: err.column,
+    constraint: err.constraint,
+    original: err.original?.message
+  };
+  
+  centralLogger.error('Database error details:', JSON.stringify(errorDetails, null, 2));
+  console.error('[DatabaseError]', JSON.stringify(errorDetails, null, 2));
   
   if (err.code === '23505') { // Unique constraint violation
     return {
       code: 'DUPLICATE_RECORD',
-      message: 'Record with this ID already exists'
+      message: `Duplicate value for ${err.column || 'field'}: ${err.detail || 'Record already exists'}`
     };
   }
   
   if (err.code === '23503') { // Foreign key violation
     return {
       code: 'INVALID_REFERENCE',
-      message: 'Referenced record not found'
+      message: `Invalid reference: ${err.detail || 'Referenced record not found'}`
+    };
+  }
+
+  if (err.code === '42703') { // Column does not exist
+    return {
+      code: 'SCHEMA_ERROR',
+      message: `Column does not exist: ${err.column || 'unknown'}`
     };
   }
 
   return {
     code: 'DATABASE_ERROR',
-    message: 'Database operation failed'
+    message: err.message || 'Database operation failed'
   };
 };
 

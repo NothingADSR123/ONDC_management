@@ -1,7 +1,7 @@
 const express = require("express");
 const cors = require("cors");
 const dotEnv = require('dotenv');
-dotEnv.config();
+dotEnv.config({ path: require('path').resolve(__dirname, '../.env') });
 // const privateRoutes = require("../routes/private");
 // const publicRoutes = require("../routes/public");
 // const ondcRoutes = require("../routes/ondc");
@@ -135,7 +135,6 @@ const initializeServer = (port) => {
     /**
      * CRITICAL: Form CORS Middleware - MUST RUN FIRST
      * Ensures CORS headers survive the entire response pipeline and ngrok stripping
-     * Re-applies headers right before response is sent
      */
     server.use((req, res, next) => {
       if (req.path.includes('/forms/')) {
@@ -143,14 +142,6 @@ const initializeServer = (port) => {
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, DELETE');
         res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
         res.setHeader('X-Frame-Options', 'ALLOWALL');
-        
-        // Re-apply headers just before sending to survive ngrok stripping
-        const originalEnd = res.end;
-        res.end = function(...args) {
-          res.setHeader('Access-Control-Allow-Origin', '*');
-          res.setHeader('X-Frame-Options', 'ALLOWALL');
-          return originalEnd.apply(res, args);
-        };
       }
       next();
     });
@@ -195,7 +186,11 @@ const initializeServer = (port) => {
       res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
       res.header("X-Frame-Options", "ALLOWALL");
       
-      const formName = req.params.formName;
+      let formName = req.params.formName;
+      // Add .html extension if not already present
+      if (!formName.endsWith('.html')) {
+        formName = formName + '.html';
+      }
       const formPath = require('path').join(__dirname, '../public/forms', formName);
       res.sendFile(formPath, (err) => {
         if (err) {

@@ -226,6 +226,17 @@
                     console.log('[Bank Details] ✓ Success:', data);
                     submitBtn.textContent = '✓ Bank Details Saved!';
                     alert('Bank details saved successfully!');
+                    
+                    // Close the popup/window after successful submission
+                    // This allows Pramaan to show the next step
+                    setTimeout(() => {
+                        if (window.self !== window.top) {
+                            // We're in an iframe, try to close it
+                            window.parent.postMessage({ type: 'close' }, '*');
+                        }
+                        // Also try closing the window if it's a popup
+                        window.close();
+                    }, 1000);
                 } else {
                     const errorData = await response.json();
                     console.error('[Bank Details] ❌ Error:', errorData);

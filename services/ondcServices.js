@@ -220,8 +220,6 @@ class OndcServices {
           submission_id,
           formData
         );
-        // Mark the transaction stage as F01_SUBMITTED so we know it's ready for select_1
-        await TransactionRepository.updateStage(transactionId, "F01_SUBMITTED");
         return result;
       } else if (formId === "kyc_form") {
         return await this._processKycForm(transactionId, submission_id, transaction);
@@ -620,8 +618,11 @@ class OndcServices {
 
       const formData = submission.form_data;
       
-      // Skip form data validation for placeholder submissions (secondary forms)
-      if (!formData || (!formData.status && !formData.full_name)) {
+      // Skip form data validation for placeholder submissions (secondary forms like F02, F03, etc.)
+      // These forms don't have the same data structure as F01
+      const isSecondaryForm = !formData || formData.status === 'PLACEHOLDER';
+      
+      if (!isSecondaryForm && (!formData || (!formData.status && !formData.full_name))) {
         throw {
           code: "INVALID_FORM_DATA",
           message: "Form data is incomplete or missing"
@@ -655,11 +656,22 @@ class OndcServices {
       // NON-AA FLOW: No consent step
       // select_1: Deliver loan offer with F02 form
       // select_2: Accept offer & deliver KYC (F03)
-      if (transaction.current_stage === "F02_OFFERED" || transaction.current_stage === "F02_SUBMITTED") {
+      // select_3: Accept KYC & deliver F04 (Bank Details)
+      const submittedFormId = formResponse.form_id;
+      
+      centralLogger.info(`[ONDC Service /select] Submitted form ID: ${submittedFormId}`);
+      
+      if (submittedFormId === "FO2" || submittedFormId === "F02") {
+          // F02 (loan adjustment) was just submitted, now deliver F03 (KYC)
+          centralLogger.info(`[ONDC Service /select] Form ${submittedFormId} submitted → Delivering KYC (F03)`);
           return await this._handleSelectAcceptOfferRequest(context, formResponse, transaction, submissionId, applicationCode, submission);
+      } else if (submittedFormId === "FO3" || submittedFormId === "F03") {
+          // F03 (KYC) was just submitted, now proceed to F04 (Bank Details)
+          centralLogger.info(`[ONDC Service /select] Form ${submittedFormId} submitted → Proceeding to F04 (Bank Details)`);
+          return await this._handleSelectKycApprovedRequest(context, formResponse, transaction, submissionId, applicationCode, submission);
       } else {
-          // Default: deliver the offer (select_1)
-          centralLogger.info(`[ONDC Service /select] Stage: ${transaction.current_stage} → Delivering offer directly (non-AA flow)`);
+          // Default: F01 was submitted, deliver the offer with F02 form (select_1)
+          centralLogger.info(`[ONDC Service /select] Form ${submittedFormId} submitted → Delivering offer with F02`);
           return await this._handleSelectOfferRequest(context, formResponse, transaction, submissionId, applicationCode, submission);
       }
     } catch (err) {
@@ -674,9 +686,6 @@ class OndcServices {
   async _handleSelectConsentRequest(context, formResponse, transaction, submissionId, applicationCode) {
       centralLogger.info(`[ONDC Service /select_1] Requesting Consent for transaction: ${transaction.transaction_id}`);
       
-      // Update stage to CONSENT_REQUESTED
-      await TransactionRepository.updateStage(transaction.transaction_id, "CONSENT_REQUESTED");
-
       return {
           success: true,
           type: "CONSENT_REQUEST",
@@ -721,9 +730,6 @@ class OndcServices {
           processing_fee: processingFee
       });
 
-      // Update stage to F02_OFFERED
-      await TransactionRepository.updateStage(transaction.transaction_id, "F02_OFFERED");
-
       return {
           success: true,
           type: "OFFER_DELIVERY",
@@ -750,9 +756,6 @@ class OndcServices {
       const tenureMonths = offer ? (offer.tenure || offer.tenure_months) : 12;
       const interestRate = offer ? offer.interest_rate : 12.0;
 
-      // Update stage to KYC_OFFERED
-      await TransactionRepository.updateStage(transaction.transaction_id, "KYC_OFFERED");
-
       return {
           success: true,
           type: "KYC_DELIVERY",
@@ -765,6 +768,28 @@ class OndcServices {
               interest_rate: interestRate,
               tenure_months: tenureMonths
           }
+      };
+  }
+
+  /**
+   * Handle select_4 (KYC Approved & Proceed to Bank Details)
+   */
+  async _handleSelectKycApprovedRequest(context, formResponse, transaction, submissionId, applicationCode, submission) {
+      centralLogger.info(`[ONDC Service /select_4] KYC Approved & Proceeding to F04 (Bank Details) for transaction: ${transaction.transaction_id}`);
+      
+      // Update transaction metadata to mark KYC as approved
+      await TransactionRepository.updateMetadata(transaction.transaction_id, {
+          kyc_approved: true,
+          kyc_approved_timestamp: new Date().toISOString()
+      });
+
+      return {
+          success: true,
+          type: "KYC_APPROVED",
+          submission_id: submissionId,
+          application_code: applicationCode,
+          next_form: "F04",
+          form_status: "APPROVED"
       };
   }
 
@@ -894,10 +919,24 @@ class OndcServices {
         `[ONDC Service /confirm] Triggering disbursement for: ${transaction.application_code}`
       );
 
-      // Call FatakPay service
-      await getFatakService().triggerDisbursement(
-        transaction.application_code
-      );
+      // Call FatakPay service (skip in mock mode for testing)
+      if (process.env.MOCK_DISBURSEMENT !== 'true') {
+        try {
+          await getFatakService().triggerDisbursement(
+            transaction.application_code
+          );
+          centralLogger.info(`[ONDC Service /confirm] ✅ Disbursement triggered via FatakPay API`);
+        } catch (fatakErr) {
+          centralLogger.error(`[ONDC Service /confirm] ⚠️ FatakPay disbursement failed:`, fatakErr.message);
+          // In production, you might want to throw this error
+          // For now, we'll continue with the flow for testing
+          if (process.env.NODE_ENV === 'production') {
+            throw fatakErr;
+          }
+        }
+      } else {
+        centralLogger.info(`[ONDC Service /confirm] ✅ MOCK MODE: Skipping FatakPay disbursement API call`);
+      }
 
       // Update database
       await TransactionRepository.updateStage(
@@ -1008,13 +1047,47 @@ class OndcServices {
    */
   async handleDigilockerCallback(callbackData) {
     try {
+      const { code, state, transaction_id, submission_id } = callbackData;
+      
       centralLogger.info(
-        `[ONDC Service] Processing DigiLocker callback: ${JSON.stringify(callbackData)}`
+        `[ONDC Service] Processing DigiLocker callback for transaction: ${transaction_id}`
       );
-      // TODO: Implement callback processing logic
+
+      if (!code || !state) {
+        throw new Error("Missing code or state in Digilocker callback");
+      }
+
+      // Get transaction
+      const transaction = await TransactionRepository.findById(transaction_id);
+      if (!transaction) {
+        throw new Error(`Transaction not found: ${transaction_id}`);
+      }
+
+      const applicationCode = transaction.application_code;
+      if (!applicationCode) {
+        throw new Error(`No application code for transaction: ${transaction_id}`);
+      }
+
+      // Call FatakPay Digilocker callback API to verify KYC
+      centralLogger.info(`[ONDC Service] Verifying Digilocker callback for application: ${applicationCode}`);
+      const fatakService = getFatakService();
+      const verifyResponse = await fatakService.verifyDigilockerCallback(code, state);
+
+      if (!verifyResponse.success || !verifyResponse.data) {
+        centralLogger.warn(`[ONDC Service] Digilocker verification failed: ${verifyResponse.message}`);
+        return {
+          success: false,
+          message: verifyResponse.message || "KYC verification failed"
+        };
+      }
+
+      // KYC verified successfully
+      centralLogger.info(`[ONDC Service] ✅ KYC verified for application: ${applicationCode}`);
+      
       return {
         success: true,
-        message: "Digilocker callback processed"
+        message: "KYC verification successful",
+        data: verifyResponse.data
       };
     } catch (err) {
       centralLogger.error(`[ONDC Service] DigiLocker callback error: ${err.message}`);

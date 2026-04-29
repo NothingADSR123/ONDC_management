@@ -3,11 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Your Details - FatakPay</title>
+    <title>KYC Verification - FatakPay</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <style>
         body { background: #f5f7fa; min-height: 100vh; padding: 20px 0; }
-        .container { max-width: 600px; margin-top: 30px; }
+        .container { max-width: 500px; margin-top: 30px; }
         .card { border: 0; border-radius: 15px; box-shadow: 0 5px 20px rgba(0,0,0,0.1); }
         .card-header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border-radius: 15px 15px 0 0; padding: 25px; }
         h2 { font-size: 24px; font-weight: 700; margin: 0; }
@@ -21,7 +21,7 @@
         .btn-submit:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(102, 126, 234, 0.3); color: white; }
         .btn-submit:disabled { opacity: 0.6; cursor: not-allowed; }
         .row { margin-bottom: 15px; }
-        .section-title { font-weight: 700; color: #333; margin-top: 20px; margin-bottom: 15px; font-size: 16px; border-bottom: 2px solid #667eea; padding-bottom: 10px; }
+        .info-text { background: #e7f3ff; border-left: 4px solid #667eea; padding: 12px; border-radius: 4px; margin-bottom: 20px; font-size: 13px; color: #333; }
         .spinner-border { width: 18px; height: 18px; margin-right: 8px; }
     </style>
 </head>
@@ -29,104 +29,40 @@
     <div class="container">
         <div class="card">
             <div class="card-header">
-                <h2>👤 Your Personal Details</h2>
-                <div class="step-indicator">Step 2 of 4 - KYC Verification</div>
+                <h2>🔐 KYC Verification</h2>
+                <div class="step-indicator">Step 3 of 4 - Identity Verification</div>
             </div>
             <div class="card-body">
+                <div class="info-text">
+                    ℹ️ For Pramaan testing, this form simulates KYC verification. In production, this would redirect to DigiLocker for Aadhaar verification.
+                </div>
+
                 <form id="kycForm" method="POST" action="/ondc/forms/kyc">
+                    <!-- Hidden fields for transaction tracking -->
                     <input type="hidden" name="transaction_id" id="hidden_transaction_id">
                     <input type="hidden" name="submission_id" id="hidden_submission_id">
                     
-                    <div class="section-title">Contact Information</div>
-                    
-                    <div class="row">
-                        <div class="col-md-6">
-                            <div class="form-group">
-                                <label for="fullName">Full Name *</label>
-                                <input type="text" class="form-control" id="fullName" name="fullName" placeholder="e.g., Rajesh Kumar">
-                                <div class="error-text" id="fullNameError"></div>
-                            </div>
-                        </div>
-                        <div class="col-md-6">
-                            <div class="form-group">
-                                <label for="mobile">Mobile Number *</label>
-                                <input type="tel" class="form-control" id="mobile" name="mobile" placeholder="10-digit number" maxlength="10">
-                                <div class="error-text" id="mobileError"></div>
-                            </div>
-                        </div>
+                    <!-- Minimal KYC Fields (Per ONDC Spec) -->
+                    <div class="form-group">
+                        <label for="pan">PAN Number *</label>
+                        <input type="text" class="form-control" id="pan" name="pan" placeholder="e.g., ABCDE1234A" maxlength="10" style="text-transform: uppercase;">
+                        <small class="form-text text-muted">Format: 5 letters, 4 digits, 1 letter</small>
+                        <div class="error-text" id="panError"></div>
                     </div>
 
-                    <div class="row">
-                        <div class="col-md-6">
-                            <div class="form-group">
-                                <label for="email">Email Address *</label>
-                                <input type="text" class="form-control" id="email" name="email" placeholder="your@email.com">
-                                <div class="error-text" id="emailError"></div>
-                            </div>
-                        </div>
-                        <div class="col-md-6">
-                            <div class="form-group">
-                                <label for="dob">Date of Birth *</label>
-                                <input type="text" class="form-control" id="dob" name="dob" placeholder="YYYY-MM-DD">
-                                <div class="error-text" id="dobError"></div>
-                            </div>
-                        </div>
+                    <div class="form-group">
+                        <label for="mobile">Mobile Number *</label>
+                        <input type="tel" class="form-control" id="mobile" name="mobile" placeholder="10-digit number" maxlength="10">
+                        <div class="error-text" id="mobileError"></div>
                     </div>
 
-                    <div class="section-title">Tax & Identity</div>
-
-                    <div class="row">
-                        <div class="col-md-6">
-                            <div class="form-group">
-                                <label for="pan">PAN Number *</label>
-                                <input type="text" class="form-control" id="pan" name="pan" placeholder="e.g., ABCDE1234A" maxlength="10" style="text-transform: uppercase;">
-                                <small class="form-text text-muted">Format: 5 letters, 4 digits, 1 letter</small>
-                                <div class="error-text" id="panError"></div>
-                            </div>
-                        </div>
-                        <div class="col-md-6">
-                            <div class="form-group">
-                                <label for="pincode">Pincode *</label>
-                                <input type="text" class="form-control" id="pincode" name="pincode" placeholder="6-digit pincode" maxlength="6">
-                                <div class="error-text" id="pincodeError"></div>
-                            </div>
-                        </div>
+                    <div class="form-group">
+                        <label for="dob">Date of Birth *</label>
+                        <input type="text" class="form-control" id="dob" name="dob" placeholder="YYYY-MM-DD">
+                        <div class="error-text" id="dobError"></div>
                     </div>
 
-                    <div class="section-title">Employment Details</div>
-
-                    <div class="row">
-                        <div class="col-md-6">
-                            <div class="form-group">
-                                <label for="employmentType">Employment Type *</label>
-                                <select class="form-control" id="employmentType" name="employmentType">
-                                    <option value="">Select employment type</option>
-                                    <option value="Salaried">Salaried</option>
-                                    <option value="Self Employed">Self Employed</option>
-                                    <option value="Freelancer">Freelancer</option>
-                                </select>
-                                <div class="error-text" id="employmentError"></div>
-                            </div>
-                        </div>
-                        <div class="col-md-6">
-                            <div class="form-group">
-                                <label for="monthlyIncome">Monthly Income (₹) *</label>
-                                <input type="text" class="form-control" id="monthlyIncome" name="monthlyIncome" placeholder="e.g., 50000">
-                                <div class="error-text" id="incomeError"></div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="row">
-                        <div class="col-12">
-                            <div class="form-group">
-                                <label for="companyName">Company Name (Optional)</label>
-                                <input type="text" class="form-control" id="companyName" name="companyName" placeholder="Your company or business name">
-                            </div>
-                        </div>
-                    </div>
-
-                    <input type="submit" class="btn btn-submit" id="submitBtn" value="Verify Details → Bank Account">
+                    <input type="submit" class="btn btn-submit" id="submitBtn" value="Verify & Continue →">
                 </form>
             </div>
         </div>
@@ -142,27 +78,21 @@
             return /^[6-9]\d{9}$/.test(mobile);
         }
 
-        function validateEmail(email) {
-            return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+        function validateDOB(dob) {
+            // Basic YYYY-MM-DD format check
+            return /^\d{4}-\d{2}-\d{2}$/.test(dob);
         }
 
         async function submitKYC(event) {
             event.preventDefault();
 
-            // Collect all form data
-            const fullName = document.getElementById('fullName').value.trim();
-            const mobile = document.getElementById('mobile').value.trim();
-            const email = document.getElementById('email').value.trim();
-            const dob = document.getElementById('dob').value;
             const pan = document.getElementById('pan').value.trim().toUpperCase();
-            const pincode = document.getElementById('pincode').value.trim();
-            const employmentType = document.getElementById('employmentType').value;
-            const monthlyIncome = document.getElementById('monthlyIncome').value;
-            const companyName = document.getElementById('companyName').value.trim();
+            const mobile = document.getElementById('mobile').value.trim();
+            const dob = document.getElementById('dob').value.trim();
 
-            // Validate
             let hasError = false;
 
+            // Validate PAN
             if (!validatePAN(pan)) {
                 document.getElementById('panError').textContent = 'Invalid PAN format (e.g., ABCDE1234A)';
                 hasError = true;
@@ -170,6 +100,7 @@
                 document.getElementById('panError').textContent = '';
             }
 
+            // Validate Mobile
             if (!validateMobile(mobile)) {
                 document.getElementById('mobileError').textContent = 'Mobile must be 10 digits starting with 6-9';
                 hasError = true;
@@ -177,18 +108,12 @@
                 document.getElementById('mobileError').textContent = '';
             }
 
-            if (!validateEmail(email)) {
-                document.getElementById('emailError').textContent = 'Invalid email format';
+            // Validate DOB
+            if (!validateDOB(dob)) {
+                document.getElementById('dobError').textContent = 'Date must be in YYYY-MM-DD format';
                 hasError = true;
             } else {
-                document.getElementById('emailError').textContent = '';
-            }
-
-            if (!fullName) {
-                document.getElementById('fullNameError').textContent = 'Name is required';
-                hasError = true;
-            } else {
-                document.getElementById('fullNameError').textContent = '';
+                document.getElementById('dobError').textContent = '';
             }
 
             if (hasError) return;
@@ -196,26 +121,28 @@
             // Disable button and show loading
             const submitBtn = document.getElementById('submitBtn');
             submitBtn.disabled = true;
-            document.getElementById('btnText').innerHTML = '<div class="spinner-border"></div>Verifying...';
+            const originalText = submitBtn.value;
+            submitBtn.value = 'Verifying...';
 
             try {
-                // Call /forms/kyc endpoint directly instead of /forms/submit to match native form handling
-                const transactionId = sessionStorage.getItem('transactionId') || document.getElementById('hidden_transaction_id').value;
-                const submissionId = sessionStorage.getItem('submissionId') || document.getElementById('hidden_submission_id').value;
+                // Get transaction_id and submission_id from hidden fields
+                const transactionId = document.getElementById('hidden_transaction_id').value;
+                const submissionId = document.getElementById('hidden_submission_id').value;
 
-                // Create FormData for the /forms/kyc endpoint
+                if (!transactionId) {
+                    alert('Error: Missing transaction_id. Please refresh and try again.');
+                    submitBtn.disabled = false;
+                    submitBtn.value = originalText;
+                    return;
+                }
+
+                // Step 1: Submit form data to /forms/kyc
                 const formData = new FormData();
                 formData.append('transaction_id', transactionId);
                 formData.append('submission_id', submissionId);
-                formData.append('fullName', fullName);
-                formData.append('mobile', mobile);
-                formData.append('email', email);
-                formData.append('dob', dob);
                 formData.append('pan', pan);
-                formData.append('pincode', pincode);
-                formData.append('employmentType', employmentType);
-                formData.append('monthlyIncome', monthlyIncome);
-                formData.append('companyName', companyName);
+                formData.append('mobile', mobile);
+                formData.append('dob', dob);
 
                 const response = await fetch('/ondc/forms/kyc', {
                     method: 'POST',
@@ -225,51 +152,56 @@
                 const data = await response.json();
 
                 if (response.ok) {
-                    // Store response data
-                    sessionStorage.setItem('submissionId', data.submission_id);
-                    sessionStorage.setItem('applicationCode', data.application_code);
-                    sessionStorage.setItem('transactionId', transactionId);
-
-                    // Redirect to next form
-                    window.location.href = '/forms/bank-details.html';
+                    // Parse response - could be old format or new ONDC format
+                    const submissionIdFromResponse = data.xinput?.form_response?.submission_id || data.submission_id;
+                    
+                    if (submissionIdFromResponse) {
+                        // Store for next step
+                        sessionStorage.setItem('submissionId', submissionIdFromResponse);
+                        sessionStorage.setItem('transactionId', transactionId);
+                        
+                        // For application/html forms, the backend sends on_status callback automatically
+                        // No need to call POST /select here
+                        // Show success
+                        submitBtn.disabled = false;
+                        submitBtn.value = '✅ KYC Complete - Pramaan will continue...';
+                        submitBtn.style.background = 'linear-gradient(135deg, #28a745 0%, #20c997 100%)';
+                        alert('✅ KYC Verification Complete!\n\nPramaan will continue the flow automatically.');
+                    } else {
+                        alert('❌ Error: No submission_id in response');
+                        submitBtn.disabled = false;
+                        submitBtn.value = originalText;
+                    }
                 } else {
-                    const errMsg = data.message?.error?.message || 'Form submission failed';
-                    alert(`Error: ${errMsg}`);
+                    const errMsg = data.error || 'Form submission failed';
+                    alert(`❌ Error: ${errMsg}`);
                     submitBtn.disabled = false;
-                    document.getElementById('btnText').textContent = 'Verify Details → Bank Account';
+                    submitBtn.value = originalText;
                 }
             } catch (error) {
-                alert(`Network error: ${error.message}`);
+                alert(`❌ Network error: ${error.message}`);
                 submitBtn.disabled = false;
-                document.getElementById('btnText').textContent = 'Verify Details → Bank Account';
+                submitBtn.value = originalText;
             }
         }
 
-        // Load saved values if returning
+        // Attach form submission handler
+        document.getElementById('kycForm').addEventListener('submit', submitKYC);
+
+        // Load and inject transaction_id and submission_id from URL params
         window.addEventListener('load', () => {
-            const saved = {
-                fullName: sessionStorage.getItem('fullName'),
-                mobile: sessionStorage.getItem('mobile'),
-                email: sessionStorage.getItem('email'),
-                dob: sessionStorage.getItem('dob'),
-                pan: sessionStorage.getItem('pan'),
-                pincode: sessionStorage.getItem('pincode'),
-                employmentType: sessionStorage.getItem('employmentType'),
-                monthlyIncome: sessionStorage.getItem('monthlyIncome'),
-                companyName: sessionStorage.getItem('companyName')
-            };
+            const urlParams = new URLSearchParams(window.location.search);
+            const transactionId = urlParams.get('transaction_id');
+            const submissionId = urlParams.get('submission_id');
 
-            Object.keys(saved).forEach(key => {
-                if (saved[key]) {
-                    const field = document.getElementById(key);
-                    if (field) field.value = saved[key];
-                }
-            });
-        });
+            if (transactionId) {
+                document.getElementById('hidden_transaction_id').value = transactionId;
+            }
+            if (submissionId) {
+                document.getElementById('hidden_submission_id').value = submissionId;
+            }
 
-        // Auto-save on input
-        document.getElementById('kycForm').addEventListener('input', (e) => {
-            sessionStorage.setItem(e.target.id, e.target.value);
+            console.log('KYC Form Loaded:', { transactionId, submissionId });
         });
     </script>
 </body>
