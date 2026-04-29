@@ -2454,6 +2454,218 @@ router.post("/confirm", validateOndcRequest, asyncHandler(async (req, res) => {
         }
         
         centralLogger.info(`[/confirm] ✅ Confirm completed for transaction: ${context.transaction_id}`);
+
+        // ============================================================
+        // AUTO-TRIGGER: Send unsolicited on_update with DISBURSED status
+        // Flow 2 (Pre-Payment) requires BPP to sanction/disburse after confirm
+        // ============================================================
+        setTimeout(async () => {
+            try {
+                centralLogger.info(`[/confirm → on_update] 🏦 Auto-triggering loan disbursement for: ${context.transaction_id}`);
+
+                const updateContext = {
+                    domain: context.domain || "ONDC:FIS12",
+                    location: context.location || { country: { code: "IND" }, city: { code: "*" } },
+                    version: context.version || "2.0.2",
+                    action: "on_update",
+                    bap_uri: context.bap_uri,
+                    bap_id: context.bap_id,
+                    bpp_id: context.bpp_id || process.env.BPP_ID,
+                    bpp_uri: context.bpp_uri || process.env.BPP_URI,
+                    transaction_id: context.transaction_id,
+                    message_id: `msg_${crypto.randomUUID()}`,
+                    ttl: "PT10M",
+                    timestamp: new Date().toISOString()
+                };
+
+                const onUpdatePayload = {
+                    order: {
+                        id: confirmResult.application_code,
+                        status: "ACTIVE",
+                        provider: {
+                            id: "FATAKPAY_PROV_1",
+                            descriptor: {
+                                images: [{ url: "https://fatakpay.com/images/logo.png", size_type: "sm" }],
+                                name: "FatakPay",
+                                short_desc: "FatakPay Financial Services",
+                                long_desc: "FatakPay Financial Services Pvt. Ltd., India."
+                            }
+                        },
+                        items: [{
+                            id: message.order.items[0].id,
+                            descriptor: { code: "PERSONAL_LOAN", name: "Personal Loan" },
+                            price: { currency: "INR", value: totalPayable.toString() },
+                            tags: [{
+                                descriptor: { code: "LOAN_INFO", name: "Loan Information" },
+                                display: true,
+                                list: [
+                                    { descriptor: { code: "INTEREST_RATE", name: "Interest Rate" }, value: `${intRate}%` },
+                                    { descriptor: { code: "TERM", name: "Loan Term" }, value: `${tenureMonths} months` },
+                                    { descriptor: { code: "INTEREST_RATE_TYPE", name: "Interest rate type" }, value: "FIXED" },
+                                    { descriptor: { code: "APPLICATION_FEE", name: "Application Fees" }, value: "0 INR" },
+                                    { descriptor: { code: "FORECLOSURE_FEE", name: "Foreclosure Penalty" }, value: "0.5%" },
+                                    { descriptor: { code: "DELAY_PENALTY_FEE", name: "Delayed payments penalty" }, value: "2%" },
+                                    { descriptor: { code: "OTHER_PENALTY_FEE", name: "Other Penal Charges" }, value: "0%" },
+                                    { descriptor: { code: "ANNUAL_PERCENTAGE_RATE", name: "Annual Percentage Rate" }, value: `${intRate}%` },
+                                    { descriptor: { code: "REPAYMENT_FREQUENCY", name: "Repayment Frequency" }, value: "MONTHLY" },
+                                    { descriptor: { code: "NUMBER_OF_INSTALLMENTS_OF_REPAYMENT", name: "Number of installments of repayment" }, value: tenureMonths.toString() },
+                                    { descriptor: { code: "TNC_LINK", name: "Terms & Conditions" }, value: "https://fatakpay.com/terms" },
+                                    { descriptor: { code: "COOL_OFF_PERIOD", name: "cool off period" }, value: "P30D" },
+                                    { descriptor: { code: "INSTALLMENT_AMOUNT", name: "Installment amount" }, value: emi.toString() },
+                                    { descriptor: { code: "KFS_LINK", name: "Key Facts Statement Link" }, value: "https://fatakpay.com/kfs" }
+                                ]
+                            }]
+                        }],
+                        quote: {
+                            id: confirmResult.application_code,
+                            price: { currency: "INR", value: totalPayable.toString() },
+                            breakup: [
+                                { title: "PRINCIPAL", price: { currency: "INR", value: principal.toString() } },
+                                { title: "INTEREST", price: { currency: "INR", value: totalInterest.toString() } },
+                                { title: "PROCESSING_FEE", price: { currency: "INR", value: processingFee.toString() } },
+                                { title: "OTHER_UPFRONT_CHARGES", price: { currency: "INR", value: "0" } },
+                                { title: "INSURANCE_CHARGES", price: { currency: "INR", value: "0" } },
+                                { title: "NET_DISBURSED_AMOUNT", price: { currency: "INR", value: netDisbursed.toString() } },
+                                { title: "OTHER_CHARGES", price: { currency: "INR", value: "0" } }
+                            ],
+                            ttl: "PT15D"
+                        },
+                        fulfillments: [{
+                            customer: {
+                                person: { name: submission?.form_data?.full_name || submission?.form_data?.panName || "Customer" },
+                                contact: {
+                                    phone: submission?.form_data?.contactNumber || "+91-9999999999",
+                                    email: submission?.form_data?.personalemail || submission?.form_data?.email || "customer@fatakpay.com"
+                                }
+                            },
+                            state: {
+                                descriptor: {
+                                    code: "DISBURSED"
+                                }
+                            }
+                        }],
+                        payments: (() => {
+                            // Generate installment schedule
+                            const installments = [];
+                            const startDate = new Date();
+                            startDate.setMonth(startDate.getMonth() + 1);
+                            startDate.setDate(1);
+                            
+                            for (let i = 0; i < n; i++) {
+                                const iStart = new Date(startDate);
+                                iStart.setMonth(iStart.getMonth() + i);
+                                const iEnd = new Date(iStart);
+                                iEnd.setMonth(iEnd.getMonth() + 1);
+                                iEnd.setDate(0);
+                                iEnd.setHours(23, 59, 59, 999);
+                                
+                                installments.push({
+                                    type: "POST_FULFILLMENT",
+                                    id: "INSTALLMENT_ID_PERSONAL_LOAN",
+                                    params: { amount: emi.toString(), currency: "INR" },
+                                    status: "NOT-PAID",
+                                    time: {
+                                        label: "INSTALLMENT",
+                                        range: {
+                                            start: iStart.toISOString(),
+                                            end: iEnd.toISOString()
+                                        }
+                                    }
+                                });
+                            }
+                            
+                            return [
+                                {
+                                    id: "PAYMENT_ID_PERSONAL_LOAN",
+                                    type: "ON_ORDER",
+                                    status: "PAID",
+                                    collected_by: "BPP",
+                                    tags: [
+                                        {
+                                            descriptor: { code: "BUYER_FINDER_FEES" },
+                                            display: false,
+                                            list: [
+                                                { descriptor: { code: "BUYER_FINDER_FEES_TYPE" }, value: "percent-annualized" },
+                                                { descriptor: { code: "BUYER_FINDER_FEES_PERCENTAGE" }, value: "1" }
+                                            ]
+                                        },
+                                        {
+                                            descriptor: { code: "SETTLEMENT_TERMS" },
+                                            display: false,
+                                            list: [
+                                                { descriptor: { code: "SETTLEMENT_WINDOW" }, value: "PT60M" },
+                                                { descriptor: { code: "SETTLEMENT_BASIS" }, value: "INVOICE_RECEIPT" },
+                                                { descriptor: { code: "MANDATORY_ARBITRATION" }, value: "TRUE" },
+                                                { descriptor: { code: "COURT_JURISDICTION" }, value: "Mumbai" },
+                                                { descriptor: { code: "STATIC_TERMS" }, value: "https://fatakpay.com/terms" },
+                                                { descriptor: { code: "SETTLEMENT_AMOUNT" }, value: Math.round(emi * 0.01).toString() },
+                                                { descriptor: { code: "OFFLINE_CONTRACT" }, value: "true" }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                ...installments
+                            ];
+                        })(),
+                        cancellation_terms: [
+                            {
+                                fulfillment_state: { descriptor: { code: "SANCTIONED" } },
+                                cancellation_fee: { percentage: "3%" }
+                            },
+                            {
+                                external_ref: { mimetype: "text/html", url: "https://fatakpay.com/terms" }
+                            },
+                            {
+                                fulfillment_state: { descriptor: { code: "DISBURSED" } },
+                                cancellation_fee: { percentage: "5%" }
+                            }
+                        ],
+                        documents: [
+                            {
+                                descriptor: {
+                                    code: "LOAN_AGREEMENT",
+                                    name: "Loan Agreement Document",
+                                    short_desc: "Download your Loan Agreement document here",
+                                    long_desc: "A Loan Agreement Document is a legal contract outlining terms such as loan amount, interest rate, repayment schedule, and collateral."
+                                },
+                                mime_type: "application/pdf",
+                                url: "https://fatakpay.com/loan/loan-agreement.pdf"
+                            },
+                            {
+                                descriptor: {
+                                    code: "LOAN_CANCELLATION",
+                                    name: "Loan Cancellation Document",
+                                    short_desc: "Download your Loan Cancellation document here",
+                                    long_desc: "A Loan Cancellation Document is a formal agreement used to terminate an existing loan."
+                                },
+                                mime_type: "application/pdf",
+                                url: "https://fatakpay.com/loan/loan-cancellation.pdf"
+                            }
+                        ],
+                        created_at: new Date().toISOString(),
+                        updated_at: new Date().toISOString()
+                    }
+                };
+
+                const updateResult = await sendOndcCallback(context.bap_uri, "on_update", updateContext, onUpdatePayload);
+
+                if (updateResult && updateResult.status === 200) {
+                    centralLogger.info(`[/confirm → on_update] ✅ on_update (DISBURSED) ACKed by Pramaan`);
+                    await TransactionRepository.updateMetadata(context.transaction_id, {
+                        on_update_sent: true,
+                        on_update_timestamp: new Date().toISOString(),
+                        on_update_status: "DISBURSED",
+                        loan_disbursed: true,
+                        disbursement_amount: netDisbursed.toString()
+                    });
+                } else {
+                    centralLogger.error(`[/confirm → on_update] ❌ on_update callback failed: ${updateResult?.status}`);
+                }
+            } catch (updateErr) {
+                centralLogger.error(`[/confirm → on_update] ❌ Error sending on_update: ${updateErr.message}`);
+            }
+        }, 3000); // 3 second delay after confirm to allow Pramaan to process on_confirm first
+
     } catch (err) {
         centralLogger.error(`[/confirm] Error: ${typeof err.message === "string" ? err.message : JSON.stringify(err.message)}`);
         if (!res.headersSent) {
@@ -2462,6 +2674,322 @@ router.post("/confirm", validateOndcRequest, asyncHandler(async (req, res) => {
               { code: err.code || 'CONFIRM_ERROR', message: typeof err.message === "string" ? err.message : "Internal error" };
             return sendOndcNack(res, errorInfo.code, errorInfo.message);
         }
+    }
+}));
+
+/**
+ * /update & /on_update - Handle BAP update requests (Flow 2: Pre-Payment)
+ * Also handles unsolicited on_update for loan disbursement
+ */
+router.post("/update", validateOndcRequest, asyncHandler(async (req, res) => {
+    const { context, message } = req.body;
+    
+    try {
+        centralLogger.info(`[POST /update] Received update request for transaction: ${context.transaction_id}`, {
+            order_id: message?.order?.id,
+            update_target: message?.update_target
+        });
+
+        // Send ACK immediately
+        ack(res, context);
+
+        // Get transaction and related data
+        const transaction = await TransactionRepository.findById(context.transaction_id);
+        if (!transaction) {
+            throw new Error("Transaction not found");
+        }
+
+        const offer = await OfferRepository.findByApplicationCode(transaction.application_code);
+        const submission = transaction.submission_id ? await SubmissionRepository.findById(transaction.submission_id) : null;
+        
+        const offerAmt = offer?.offer_amount || offer?.loan_amount || 100000;
+        const intRate = offer?.interest_rate || 12.0;
+        const tenureMonths = offer?.tenure_months || offer?.tenure || 12;
+        
+        // Calculate derived values
+        const monthlyRate = parseFloat(intRate) / 12 / 100;
+        const principal = parseFloat(offerAmt);
+        const n = parseInt(tenureMonths);
+        const emi = monthlyRate > 0 ? Math.round(principal * monthlyRate * Math.pow(1 + monthlyRate, n) / (Math.pow(1 + monthlyRate, n) - 1)) : Math.round(principal / n);
+        const totalInterest = (emi * n) - principal;
+        const processingFee = Math.round(principal * 0.02);
+        const netDisbursed = principal - processingFee;
+        const totalPayable = emi * n;
+
+        // Determine update type from message
+        const updateTarget = message?.update_target || "fulfillment";
+
+        // Build on_update payload with DISBURSED status
+        const onUpdatePayload = {
+            order: {
+                id: transaction.application_code || message.order.id,
+                status: "ACTIVE",
+                provider: {
+                    id: "FATAKPAY_PROV_1",
+                    descriptor: {
+                        images: [{ url: "https://fatakpay.com/images/logo.png", size_type: "sm" }],
+                        name: "FatakPay",
+                        short_desc: "FatakPay Financial Services",
+                        long_desc: "FatakPay Financial Services Pvt. Ltd., India."
+                    }
+                },
+                items: [{
+                    id: message.order.items?.[0]?.id || "ITEM_PERSONAL_LOAN_001",
+                    descriptor: { code: "PERSONAL_LOAN", name: "Personal Loan" },
+                    price: { currency: "INR", value: totalPayable.toString() },
+                    tags: [{
+                        descriptor: { code: "LOAN_INFO", name: "Loan Information" },
+                        display: true,
+                        list: [
+                            { descriptor: { code: "INTEREST_RATE", name: "Interest Rate" }, value: `${intRate}%` },
+                            { descriptor: { code: "TERM", name: "Loan Term" }, value: `${tenureMonths} months` },
+                            { descriptor: { code: "INTEREST_RATE_TYPE", name: "Interest rate type" }, value: "FIXED" },
+                            { descriptor: { code: "APPLICATION_FEE", name: "Application Fees" }, value: "0 INR" },
+                            { descriptor: { code: "FORECLOSURE_FEE", name: "Foreclosure Penalty" }, value: "0.5%" },
+                            { descriptor: { code: "DELAY_PENALTY_FEE", name: "Delayed payments penalty" }, value: "2%" },
+                            { descriptor: { code: "OTHER_PENALTY_FEE", name: "Other Penal Charges" }, value: "0%" },
+                            { descriptor: { code: "ANNUAL_PERCENTAGE_RATE", name: "Annual Percentage Rate" }, value: `${intRate}%` },
+                            { descriptor: { code: "REPAYMENT_FREQUENCY", name: "Repayment Frequency" }, value: "MONTHLY" },
+                            { descriptor: { code: "NUMBER_OF_INSTALLMENTS_OF_REPAYMENT", name: "Number of installments of repayment" }, value: tenureMonths.toString() },
+                            { descriptor: { code: "TNC_LINK", name: "Terms & Conditions" }, value: "https://fatakpay.com/terms" },
+                            { descriptor: { code: "COOL_OFF_PERIOD", name: "cool off period" }, value: "P30D" },
+                            { descriptor: { code: "INSTALLMENT_AMOUNT", name: "Installment amount" }, value: emi.toString() },
+                            { descriptor: { code: "KFS_LINK", name: "Key Facts Statement Link" }, value: "https://fatakpay.com/kfs" }
+                        ]
+                    }]
+                }],
+                quote: {
+                    id: transaction.application_code,
+                    price: { currency: "INR", value: totalPayable.toString() },
+                    breakup: [
+                        { title: "PRINCIPAL", price: { currency: "INR", value: principal.toString() } },
+                        { title: "INTEREST", price: { currency: "INR", value: totalInterest.toString() } },
+                        { title: "PROCESSING_FEE", price: { currency: "INR", value: processingFee.toString() } },
+                        { title: "OTHER_UPFRONT_CHARGES", price: { currency: "INR", value: "0" } },
+                        { title: "INSURANCE_CHARGES", price: { currency: "INR", value: "0" } },
+                        { title: "NET_DISBURSED_AMOUNT", price: { currency: "INR", value: netDisbursed.toString() } },
+                        { title: "OTHER_CHARGES", price: { currency: "INR", value: "0" } }
+                    ],
+                    ttl: "PT15D"
+                },
+                fulfillments: [{
+                    customer: {
+                        person: { name: submission?.form_data?.full_name || "Customer" },
+                        contact: {
+                            phone: submission?.form_data?.contactNumber || "+91-9999999999",
+                            email: submission?.form_data?.personalemail || "customer@fatakpay.com"
+                        }
+                    },
+                    state: {
+                        descriptor: {
+                            code: "DISBURSED"
+                        }
+                    }
+                }],
+                payments: (() => {
+                    const installments = [];
+                    const startDate = new Date();
+                    startDate.setMonth(startDate.getMonth() + 1);
+                    startDate.setDate(1);
+                    for (let i = 0; i < n; i++) {
+                        const iStart = new Date(startDate);
+                        iStart.setMonth(iStart.getMonth() + i);
+                        const iEnd = new Date(iStart);
+                        iEnd.setMonth(iEnd.getMonth() + 1);
+                        iEnd.setDate(0);
+                        iEnd.setHours(23, 59, 59, 999);
+                        installments.push({
+                            type: "POST_FULFILLMENT",
+                            id: "INSTALLMENT_ID_PERSONAL_LOAN",
+                            params: { amount: emi.toString(), currency: "INR" },
+                            status: "NOT-PAID",
+                            time: { label: "INSTALLMENT", range: { start: iStart.toISOString(), end: iEnd.toISOString() } }
+                        });
+                    }
+                    return [
+                        {
+                            id: "PAYMENT_ID_PERSONAL_LOAN",
+                            type: "ON_ORDER",
+                            status: "PAID",
+                            collected_by: "BPP",
+                            tags: [
+                                { descriptor: { code: "BUYER_FINDER_FEES" }, display: false, list: [
+                                    { descriptor: { code: "BUYER_FINDER_FEES_TYPE" }, value: "percent-annualized" },
+                                    { descriptor: { code: "BUYER_FINDER_FEES_PERCENTAGE" }, value: "1" }
+                                ]},
+                                { descriptor: { code: "SETTLEMENT_TERMS" }, display: false, list: [
+                                    { descriptor: { code: "SETTLEMENT_WINDOW" }, value: "PT60M" },
+                                    { descriptor: { code: "SETTLEMENT_BASIS" }, value: "INVOICE_RECEIPT" },
+                                    { descriptor: { code: "MANDATORY_ARBITRATION" }, value: "TRUE" },
+                                    { descriptor: { code: "COURT_JURISDICTION" }, value: "Mumbai" },
+                                    { descriptor: { code: "STATIC_TERMS" }, value: "https://fatakpay.com/terms" },
+                                    { descriptor: { code: "SETTLEMENT_AMOUNT" }, value: Math.round(emi * 0.01).toString() },
+                                    { descriptor: { code: "OFFLINE_CONTRACT" }, value: "true" }
+                                ]}
+                            ]
+                        },
+                        ...installments
+                    ];
+                })(),
+                cancellation_terms: [
+                    { fulfillment_state: { descriptor: { code: "SANCTIONED" } }, cancellation_fee: { percentage: "3%" } },
+                    { external_ref: { mimetype: "text/html", url: "https://fatakpay.com/terms" } },
+                    { fulfillment_state: { descriptor: { code: "DISBURSED" } }, cancellation_fee: { percentage: "5%" } }
+                ],
+                documents: [
+                    { descriptor: { code: "LOAN_AGREEMENT", name: "Loan Agreement Document", short_desc: "Download your Loan Agreement document here" }, mime_type: "application/pdf", url: "https://fatakpay.com/loan/loan-agreement.pdf" },
+                    { descriptor: { code: "LOAN_CANCELLATION", name: "Loan Cancellation Document", short_desc: "Download your Loan Cancellation document here" }, mime_type: "application/pdf", url: "https://fatakpay.com/loan/loan-cancellation.pdf" }
+                ],
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString()
+            }
+        };
+
+        // Send on_update callback
+        const updateCallbackResult = await sendOndcCallback(context.bap_uri, "on_update", context, onUpdatePayload);
+
+        if (updateCallbackResult && updateCallbackResult.status === 200) {
+            centralLogger.info(`[/update] ✅ on_update callback ACKed by Pramaan (status 200)`);
+            await TransactionRepository.updateMetadata(context.transaction_id, {
+                on_update_sent: true,
+                on_update_timestamp: new Date().toISOString(),
+                on_update_status: "DISBURSED",
+                loan_disbursed: true,
+                update_target: updateTarget
+            });
+        } else {
+            centralLogger.error(`[/update] ❌ on_update callback failed: ${updateCallbackResult?.status}`);
+        }
+
+        centralLogger.info(`[/update] ✅ Update completed for transaction: ${context.transaction_id}`);
+    } catch (err) {
+        centralLogger.error(`[/update] Error: ${typeof err.message === "string" ? err.message : JSON.stringify(err.message)}`);
+        if (!res.headersSent) {
+            const errorInfo = 
+              (err.response && fatakpayErrorHandler(err)) || 
+              { code: err.code || 'UPDATE_ERROR', message: typeof err.message === "string" ? err.message : "Internal error" };
+            return sendOndcNack(res, errorInfo.code, errorInfo.message);
+        }
+    }
+}));
+
+/**
+ * POST /sanction-loan - Manual trigger to sanction/disburse a loan
+ * Used by Pramaan dashboard "Please Sanction loan from the seller side" button
+ */
+router.post("/sanction-loan", asyncHandler(async (req, res) => {
+    const { transaction_id } = req.body || req.query;
+    
+    res.header("Access-Control-Allow-Origin", "*");
+    res.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
+
+    try {
+        if (!transaction_id) {
+            return res.status(400).json({ error: "Missing transaction_id" });
+        }
+
+        centralLogger.info(`[POST /sanction-loan] 🏦 Sanctioning loan for: ${transaction_id}`);
+
+        const transaction = await TransactionRepository.findById(transaction_id);
+        if (!transaction) {
+            return res.status(404).json({ error: "Transaction not found" });
+        }
+
+        const bapUri = transaction.metadata?.bap_uri;
+        const bapId = transaction.metadata?.bap_id;
+        if (!bapUri) {
+            return res.status(400).json({ error: "BAP URI not found in transaction metadata" });
+        }
+
+        // Get offer details
+        const offer = await OfferRepository.findByApplicationCode(transaction.application_code);
+        const submission = transaction.submission_id ? await SubmissionRepository.findById(transaction.submission_id) : null;
+
+        const offerAmt = offer?.offer_amount || offer?.loan_amount || 100000;
+        const intRate = offer?.interest_rate || 12.0;
+        const tenureMonths = offer?.tenure_months || offer?.tenure || 12;
+        const monthlyRate = parseFloat(intRate) / 12 / 100;
+        const principal = parseFloat(offerAmt);
+        const n = parseInt(tenureMonths);
+        const emi = monthlyRate > 0 ? Math.round(principal * monthlyRate * Math.pow(1 + monthlyRate, n) / (Math.pow(1 + monthlyRate, n) - 1)) : Math.round(principal / n);
+        const totalInterest = (emi * n) - principal;
+        const processingFee = Math.round(principal * 0.02);
+        const netDisbursed = principal - processingFee;
+        const totalPayable = emi * n;
+
+        const updateContext = {
+            domain: "ONDC:FIS12",
+            location: { country: { code: "IND" }, city: { code: "*" } },
+            version: "2.0.2",
+            action: "on_update",
+            bap_uri: bapUri,
+            bap_id: bapId || "pramaan.ondc.org/beta/preprod/mock/buyer",
+            bpp_id: process.env.BPP_ID,
+            bpp_uri: process.env.BPP_URI,
+            transaction_id: transaction_id,
+            message_id: `msg_${crypto.randomUUID()}`,
+            ttl: "PT10M",
+            timestamp: new Date().toISOString()
+        };
+
+        const onUpdatePayload = {
+            order: {
+                id: transaction.application_code,
+                status: "ACTIVE",
+                provider: { id: "FATAKPAY_PROV_1", descriptor: { name: "FatakPay" } },
+                items: [{
+                    id: "ITEM_PERSONAL_LOAN_001",
+                    descriptor: { code: "PERSONAL_LOAN", name: "Personal Loan" },
+                    price: { currency: "INR", value: totalPayable.toString() }
+                }],
+                quote: {
+                    id: transaction.application_code,
+                    price: { currency: "INR", value: totalPayable.toString() },
+                    breakup: [
+                        { title: "PRINCIPAL", price: { currency: "INR", value: principal.toString() } },
+                        { title: "INTEREST", price: { currency: "INR", value: totalInterest.toString() } },
+                        { title: "PROCESSING_FEE", price: { currency: "INR", value: processingFee.toString() } },
+                        { title: "NET_DISBURSED_AMOUNT", price: { currency: "INR", value: netDisbursed.toString() } }
+                    ],
+                    ttl: "PT15D"
+                },
+                fulfillments: [{
+                    customer: {
+                        person: { name: submission?.form_data?.full_name || "Customer" },
+                        contact: { phone: submission?.form_data?.contactNumber || "+91-9999999999" }
+                    },
+                    state: { descriptor: { code: "DISBURSED" } }
+                }],
+                payments: [{
+                    id: "PAYMENT_ID_PERSONAL_LOAN",
+                    type: "PRE_FULFILLMENT",
+                    status: "PAID",
+                    collected_by: "BPP",
+                    params: { amount: netDisbursed.toString(), currency: "INR" }
+                }]
+            }
+        };
+
+        const result = await sendOndcCallback(bapUri, "on_update", updateContext, onUpdatePayload);
+
+        if (result && result.status === 200) {
+            centralLogger.info(`[/sanction-loan] ✅ Loan sanctioned & on_update sent successfully`);
+            await TransactionRepository.updateMetadata(transaction_id, {
+                on_update_sent: true,
+                on_update_timestamp: new Date().toISOString(),
+                on_update_status: "DISBURSED",
+                loan_disbursed: true,
+                loan_sanctioned: true
+            });
+            return res.status(200).json({ success: true, message: "Loan sanctioned, on_update sent" });
+        } else {
+            centralLogger.error(`[/sanction-loan] ❌ on_update failed: ${result?.status}`);
+            return res.status(500).json({ success: false, message: `on_update failed with status: ${result?.status}` });
+        }
+    } catch (err) {
+        centralLogger.error(`[/sanction-loan] Error: ${err.message}`);
+        return res.status(500).json({ success: false, error: err.message });
     }
 }));
 
@@ -2480,19 +3008,229 @@ router.post("/status", validateOndcRequest, asyncHandler(async (req, res) => {
         // Delegate business logic to service layer
         const statusResult = await ondcServices.handleStatusRequest(context);
 
-        // Check if KYC was approved - if so, send F04 form in on_status
+        // Get transaction and determine state
         const transaction = await TransactionRepository.findById(context.transaction_id);
         const kycApproved = transaction?.metadata?.kyc_status === 'COMPLETED';
+        const loanDisbursed = transaction?.metadata?.loan_disbursed || transaction?.metadata?.on_confirm_sent;
 
         let onStatusPayload;
         
-        if (kycApproved) {
+        if (loanDisbursed) {
+            // LOAN DISBURSED - Return full on_status with installment schedule per ONDC FIS12 spec
+            centralLogger.info(`[/status] 🏦 Loan is DISBURSED, returning full status payload`);
+            
+            const offer = await OfferRepository.findByApplicationCode(transaction.application_code);
+            const submission = transaction.submission_id ? await SubmissionRepository.findById(transaction.submission_id) : null;
+
+            const offerAmt = offer?.offer_amount || offer?.loan_amount || 100000;
+            const intRate = offer?.interest_rate || 12.0;
+            const tenureMonths = offer?.tenure_months || offer?.tenure || 12;
+            const monthlyRate = parseFloat(intRate) / 12 / 100;
+            const principal = parseFloat(offerAmt);
+            const n = parseInt(tenureMonths);
+            const emi = monthlyRate > 0 ? Math.round(principal * monthlyRate * Math.pow(1 + monthlyRate, n) / (Math.pow(1 + monthlyRate, n) - 1)) : Math.round(principal / n);
+            const totalInterest = (emi * n) - principal;
+            const processingFee = Math.round(principal * 0.02);
+            const netDisbursed = principal - processingFee;
+            const totalPayable = emi * n;
+
+            // Generate installment schedule
+            const installmentPayments = [];
+            const startDate = new Date();
+            startDate.setMonth(startDate.getMonth() + 1);
+            startDate.setDate(1);
+            
+            for (let i = 0; i < n; i++) {
+                const installmentStart = new Date(startDate);
+                installmentStart.setMonth(installmentStart.getMonth() + i);
+                const installmentEnd = new Date(installmentStart);
+                installmentEnd.setMonth(installmentEnd.getMonth() + 1);
+                installmentEnd.setDate(0);
+                installmentEnd.setHours(23, 59, 59, 999);
+                
+                installmentPayments.push({
+                    type: "POST_FULFILLMENT",
+                    id: "INSTALLMENT_ID_PERSONAL_LOAN",
+                    params: {
+                        amount: emi.toString(),
+                        currency: "INR"
+                    },
+                    status: "NOT-PAID",
+                    time: {
+                        label: "INSTALLMENT",
+                        range: {
+                            start: installmentStart.toISOString(),
+                            end: installmentEnd.toISOString()
+                        }
+                    }
+                });
+            }
+
+            const orderId = message?.order?.id || message?.order_id || transaction.application_code;
+
+            onStatusPayload = {
+                order: {
+                    id: orderId,
+                    provider: {
+                        id: "FATAKPAY_PROV_1",
+                        descriptor: {
+                            images: [{ url: "https://fatakpay.com/images/logo.png", size_type: "sm" }],
+                            name: "FatakPay",
+                            short_desc: "FatakPay Financial Services",
+                            long_desc: "FatakPay Financial Services Pvt. Ltd., India."
+                        },
+                        tags: [
+                            {
+                                descriptor: { code: "CONTACT_INFO", name: "Contact Info" },
+                                list: [
+                                    { descriptor: { code: "GRO_NAME", name: "Gro name" }, value: "FatakPay Grievance Officer" },
+                                    { descriptor: { code: "GRO_EMAIL", name: "Gro email" }, value: "grievance@fatakpay.com" },
+                                    { descriptor: { code: "GRO_CONTACT_NUMBER", name: "Gro contact number" }, value: "1800-XXX-XXXX" },
+                                    { descriptor: { code: "GRO_DESIGNATION", name: "Gro Designation" }, value: "Nodal Grievance Redressal Officer" },
+                                    { descriptor: { code: "GRO_ADDRESS", name: "Gro Address" }, value: "FatakPay Office, Mumbai, India" },
+                                    { descriptor: { code: "CUSTOMER_SUPPORT_LINK", name: "Customer support link" }, value: "https://fatakpay.com/support" },
+                                    { descriptor: { code: "CUSTOMER_SUPPORT_CONTACT_NUMBER", name: "Customer support contact number" }, value: "1800-XXX-XXXX" },
+                                    { descriptor: { code: "CUSTOMER_SUPPORT_EMAIL", name: "Customer support email" }, value: "support@fatakpay.com" }
+                                ]
+                            },
+                            {
+                                descriptor: { code: "LSP_INFO", name: "Lsp Info" },
+                                list: [
+                                    { descriptor: { code: "LSP_NAME", name: "Lsp name" }, value: "FatakPay_LSP" },
+                                    { descriptor: { code: "LSP_EMAIL", name: "Lsp email" }, value: "lsp@fatakpay.com" },
+                                    { descriptor: { code: "LSP_CONTACT_NUMBER", name: "Lsp contact number" }, value: "1800-XXX-XXXX" },
+                                    { descriptor: { code: "LSP_ADDRESS", name: "Lsp Address" }, value: "FatakPay Office, Mumbai, India" }
+                                ]
+                            }
+                        ]
+                    },
+                    items: [{
+                        id: "ITEM_PERSONAL_LOAN_001",
+                        descriptor: { code: "PERSONAL_LOAN", name: "Personal Loan" },
+                        price: { currency: "INR", value: totalPayable.toString() },
+                        tags: [{
+                            descriptor: { code: "LOAN_INFO", name: "Loan Information" },
+                            display: true,
+                            list: [
+                                { descriptor: { code: "INTEREST_RATE", name: "Interest Rate", short_desc: `Loans starting from ${intRate}% (p.a)` }, value: `${intRate}%` },
+                                { descriptor: { code: "TERM", name: "Loan Term", short_desc: `Loans Duration ${tenureMonths} months` }, value: `${tenureMonths} months` },
+                                { descriptor: { code: "INTEREST_RATE_TYPE", name: "Interest rate type", short_desc: "Fixed Interest type" }, value: "FIXED" },
+                                { descriptor: { code: "APPLICATION_FEE", name: "Application Fees" }, value: "0 INR" },
+                                { descriptor: { code: "FORECLOSURE_FEE", name: "Foreclosure Penalty", short_desc: "Loan Foreclosure Penalty" }, value: "0.5%" },
+                                { descriptor: { code: "DELAY_PENALTY_FEE", name: "Delayed payments penalty", short_desc: "Delayed payments penalty" }, value: "2%" },
+                                { descriptor: { code: "OTHER_PENALTY_FEE", name: "Other Penal Charges", short_desc: "Other Penal Charges" }, value: "0%" },
+                                { descriptor: { code: "ANNUAL_PERCENTAGE_RATE", name: "Annual Percentage Rate", short_desc: "Effective annualized interest rate" }, value: `${intRate}%` },
+                                { descriptor: { code: "REPAYMENT_FREQUENCY", name: "Repayment Frequency", short_desc: "Repayment Frequency by borrower" }, value: "MONTHLY" },
+                                { descriptor: { code: "NUMBER_OF_INSTALLMENTS_OF_REPAYMENT", name: "Number of installments of repayment" }, value: tenureMonths.toString() },
+                                { descriptor: { code: "TNC_LINK", name: "Terms & Conditions" }, value: "https://fatakpay.com/terms" },
+                                { descriptor: { code: "COOL_OFF_PERIOD", name: "cool off period" }, value: "P30D" },
+                                { descriptor: { code: "INSTALLMENT_AMOUNT", name: "Installment amount" }, value: emi.toString() },
+                                { descriptor: { code: "KFS_LINK", name: "Key Facts Statement Link" }, value: "https://fatakpay.com/kfs" }
+                            ]
+                        }]
+                    }],
+                    quote: {
+                        id: transaction.application_code,
+                        price: { currency: "INR", value: totalPayable.toString() },
+                        breakup: [
+                            { title: "PRINCIPAL", price: { currency: "INR", value: principal.toString() } },
+                            { title: "INTEREST", price: { currency: "INR", value: totalInterest.toString() } },
+                            { title: "PROCESSING_FEE", price: { currency: "INR", value: processingFee.toString() } },
+                            { title: "OTHER_UPFRONT_CHARGES", price: { currency: "INR", value: "0" } },
+                            { title: "INSURANCE_CHARGES", price: { currency: "INR", value: "0" } },
+                            { title: "NET_DISBURSED_AMOUNT", price: { currency: "INR", value: netDisbursed.toString() } },
+                            { title: "OTHER_CHARGES", price: { currency: "INR", value: "0" } }
+                        ],
+                        ttl: "PT15D"
+                    },
+                    fulfillments: [{
+                        customer: {
+                            person: { name: submission?.form_data?.full_name || submission?.form_data?.panName || "Customer" },
+                            contact: {
+                                phone: submission?.form_data?.contactNumber || "+91-9999999999",
+                                email: submission?.form_data?.personalemail || submission?.form_data?.email || "customer@fatakpay.com"
+                            }
+                        },
+                        state: { descriptor: { code: "DISBURSED" } }
+                    }],
+                    payments: [
+                        {
+                            id: "PAYMENT_ID_PERSONAL_LOAN",
+                            type: "ON_ORDER",
+                            status: "PAID",
+                            collected_by: "BPP",
+                            tags: [
+                                {
+                                    descriptor: { code: "BUYER_FINDER_FEES" },
+                                    display: false,
+                                    list: [
+                                        { descriptor: { code: "BUYER_FINDER_FEES_TYPE" }, value: "percent-annualized" },
+                                        { descriptor: { code: "BUYER_FINDER_FEES_PERCENTAGE" }, value: "1" }
+                                    ]
+                                },
+                                {
+                                    descriptor: { code: "SETTLEMENT_TERMS" },
+                                    display: false,
+                                    list: [
+                                        { descriptor: { code: "SETTLEMENT_WINDOW" }, value: "PT60M" },
+                                        { descriptor: { code: "SETTLEMENT_BASIS" }, value: "INVOICE_RECEIPT" },
+                                        { descriptor: { code: "MANDATORY_ARBITRATION" }, value: "TRUE" },
+                                        { descriptor: { code: "COURT_JURISDICTION" }, value: "Mumbai" },
+                                        { descriptor: { code: "STATIC_TERMS" }, value: "https://fatakpay.com/terms" },
+                                        { descriptor: { code: "SETTLEMENT_AMOUNT" }, value: Math.round(emi * 0.01).toString() },
+                                        { descriptor: { code: "OFFLINE_CONTRACT" }, value: "true" }
+                                    ]
+                                }
+                            ]
+                        },
+                        ...installmentPayments
+                    ],
+                    cancellation_terms: [
+                        {
+                            fulfillment_state: { descriptor: { code: "SANCTIONED" } },
+                            cancellation_fee: { percentage: "3%" }
+                        },
+                        {
+                            external_ref: { mimetype: "text/html", url: "https://fatakpay.com/terms" }
+                        },
+                        {
+                            fulfillment_state: { descriptor: { code: "DISBURSED" } },
+                            cancellation_fee: { percentage: "5%" }
+                        }
+                    ],
+                    documents: [
+                        {
+                            descriptor: {
+                                code: "LOAN_AGREEMENT",
+                                name: "Loan Agreement Document",
+                                short_desc: "Download your Loan Agreement document here",
+                                long_desc: "A Loan Agreement Document is a legal contract outlining terms such as loan amount, interest rate, repayment schedule, and collateral."
+                            },
+                            mime_type: "application/pdf",
+                            url: "https://fatakpay.com/loan/loan-agreement.pdf"
+                        },
+                        {
+                            descriptor: {
+                                code: "LOAN_CANCELLATION",
+                                name: "Loan Cancellation Document",
+                                short_desc: "Download your Loan Cancellation document here",
+                                long_desc: "A Loan Cancellation Document is a formal agreement used to terminate an existing loan."
+                            },
+                            mime_type: "application/pdf",
+                            url: "https://fatakpay.com/loan/loan-cancellation.pdf"
+                        }
+                    ],
+                    created_at: transaction.metadata?.on_confirm_timestamp || new Date().toISOString(),
+                    updated_at: new Date().toISOString()
+                }
+            };
+        } else if (kycApproved) {
             // KYC is approved, send F04 (Bank Details) form
             const bankDetailsFormUrl = `${process.env.BPP_URI}/forms/bank-details?transaction_id=${context.transaction_id}&submission_id=${transaction.submission_id}&v=${Date.now()}`;
             
             onStatusPayload = {
                 order: {
-                    id: message.order.id,
+                    id: message.order.id || message.order_id,
                     status: "ACTIVE",
                     items: [{
                         id: transaction.submission_id,
@@ -2516,26 +3254,38 @@ router.post("/status", validateOndcRequest, asyncHandler(async (req, res) => {
             // Default status response
             onStatusPayload = {
                 order: {
-                    id: message.order.id,
+                    id: message.order?.id || message.order_id,
                     status: statusResult.status,
                     fulfillment: { state: { descriptor: { code: statusResult.stage.toUpperCase() } } }
                 }
             };
         }
 
-        await sendOndcCallback(context.bap_uri, "on_status", context, onStatusPayload);
+        const statusCallbackContext = {
+            domain: context.domain || "ONDC:FIS12",
+            location: context.location || { country: { code: "IND" }, city: { code: "*" } },
+            version: context.version || "2.0.2",
+            action: "on_status",
+            bap_uri: context.bap_uri,
+            bap_id: context.bap_id,
+            bpp_id: context.bpp_id || process.env.BPP_ID,
+            bpp_uri: context.bpp_uri || process.env.BPP_URI,
+            transaction_id: context.transaction_id,
+            message_id: context.message_id || `msg_${crypto.randomUUID()}`,
+            ttl: context.ttl || "PT10M",
+            timestamp: new Date().toISOString()
+        };
+
+        await sendOndcCallback(context.bap_uri, "on_status", statusCallbackContext, onStatusPayload);
         
         // Store on_status callback status in transaction metadata
-        if (onStatusPayload && onStatusPayload.status !== null) {
-          console.log(`[/status] ✅ on_status callback sent by Pramaan`);
-          await TransactionRepository.updateMetadata(context.transaction_id, {
+        console.log(`[/status] ✅ on_status callback sent`);
+        await TransactionRepository.updateMetadata(context.transaction_id, {
             on_status_sent: true,
             on_status_timestamp: new Date().toISOString(),
-            on_status_status: "SENT",
-            on_status_response: onStatusPayload
-          });
-          centralLogger.debug(`[/status] ✅ on_status callback marked as SENT in transaction`);
-        }
+            on_status_status: "SENT"
+        });
+        centralLogger.debug(`[/status] ✅ on_status callback marked as SENT in transaction`);
         
         centralLogger.info(`[/status] ✅ Status completed for transaction: ${context.transaction_id}`);
     } catch (err) {
